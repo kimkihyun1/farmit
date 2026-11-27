@@ -5,12 +5,32 @@ const STATUS_ORDER = { live: 0, closed: 1, no_trade: 2 }
 /**
  * 당일 경매가 카드에 보일 시장 줄. 수집 시장이 전국 32곳이라 거래가 있는 시장만, 경매 중 → 종료 순,
  * 같은 상태끼리는 거래량이 많은 순으로 limit곳까지. hidden은 거래가 있지만 카드에 못 넣은 시장 수.
+ * 맨 앞(크게 보여 주는 시장)은 관심 시장 → 내 시도의 시장 → 거래량 1위 순으로 고르고, 고른 이유를 leadReason으로 준다
+ * ('interest' | 'local' | 'volume', 거래 시장이 없으면 null). 관심·내 시도 시장이 여럿이면 그중 거래량이 많은 곳.
  */
-export function summarizeRealtime(rows, limit = 4) {
+export function summarizeRealtime(rows, limit = 4, { interestMarketIds = [], localMarketIds = [] } = {}) {
   const traded = (rows ?? [])
     .filter((r) => r.status !== 'no_trade')
     .sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || (b.volume_kg ?? 0) - (a.volume_kg ?? 0))
-  return { rows: traded.slice(0, limit), hidden: Math.max(0, traded.length - limit) }
+  let leadReason = traded.length ? 'volume' : null
+  for (const [reason, ids] of [['interest', interestMarketIds], ['local', localMarketIds]]) {
+    const i = traded.findIndex((r) => ids.includes(r.market_id))
+    if (i < 0) continue
+    traded.unshift(...traded.splice(i, 1)) // 고른 시장만 맨 앞으로, 나머지 순서는 그대로
+    leadReason = reason
+    break
+  }
+  return { rows: traded.slice(0, limit), hidden: Math.max(0, traded.length - limit), leadReason }
+}
+
+/**
+ * 오늘 경매가와 직전 거래일 확정가의 차이 (GET /api/prices/realtime 의 prev_avg_price).
+ * 반환: { diff: 원/kg 차이, pct: 변화율(%) }. 견줄 값이 없으면 null.
+ */
+export function priceChange(row) {
+  if (row?.avg_price == null || !row.prev_avg_price) return null
+  const diff = row.avg_price - row.prev_avg_price
+  return { diff, pct: (diff / row.prev_avg_price) * 100 }
 }
 
 /**
