@@ -1,0 +1,79 @@
+# 배포 자동화. GitHub Actions 탭에서 "배포" → Run workflow(브랜치 master)를 눌러야 서버에 반영된다.
+#
+# 서버(Lightsail)에 설치한 자체 러너(self-hosted, ubuntu 사용자)가 서버 안에서 아래 명령을 실행한다.
+# 러너가 GitHub로 나가는 연결만 쓰므로 SSH 키도, 22번 방화벽을 여는 일도 필요 없다.
+# 러너 설치와 쓰는 법: README "자동 배포 (GitHub Actions)"
+
+name: 배포
+
+on:
+  workflow_dispatch:                    # 자동으로 돌지 않는다. 경매 수집과 겹치지 않게 한국 시간 17시 이후에 누른다
+
+permissions:
+  contents: read                        # 코드를 읽기만 한다
+
+concurrency:
+  group: production                     # 배포 두 개가 동시에 돌지 않게 한 번에 하나만
+  cancel-in-progress: false             # 돌고 있는 배포를 중간에 끊지 않는다
+
+env:
+  DEPLOY_URL: https://farmit.site       # 배포 점검에 쓰는 주소
+  # README "수정한 코드 반영"의 $DC 와 같다. 인증서를 받기 전(HTTP만)이면 https.yml을 뺀다
+  DEPLOY_COMPOSE: >-
+    docker compose
+    -f infra/docker-compose.yml
+    -f infra/docker-compose.prod.yml
+    -f infra/docker-compose.https.yml
+    --profile airflow --profile auction
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/master'           # master에서 눌렀을 때만 돈다 (다른 브랜치를 고르면 건너뛴다)
+    runs-on: [self-hosted, farmit-deploy]           # 이 라벨을 단 러너(서버)에서만 돈다
+    timeout-minutes: 40                             # 이미지 빌드가 길어질 수 있다
+    environment:
+      name: production
+      url: ${{ env.DEPLOY_URL }}
+    defaults:
+      run:
+        shell: bash
+        # 서버의 레포 위치 (README "처음 배포"의 clone 위치, infra/cron/farmit과 같다). 러너가 따로 받아 오지 않고 이 폴더를 갱신해 쓴다
+        working-directory: /home/ubuntu/farmit
+    steps:
+      # 누른 시점의 master 커밋까지만 올린다 (그 사이 master에 더 합쳐졌어도 이 실행의 커밋이 반영된다)
+      # 서버에서 손으로 고친 파일이 있으면 여기서 멈춘다. 서버의 변경을 덮어쓰지 않는다
+      # GITHUB_TOKEN은 이 실행 동안만 쓸 수 있는 토큰이고 로그에서 가려진다. 주소에 넣어 쓰고 서버의 git 설정에는 남기지 않는다
+      - name: 코드 갱신
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" master
+          git merge --ff-only "$GITHUB_SHA"
+
+      # 코드가 이미지 안에 있어서 --build가 있어야 반영된다. migrate는 backend가 뜰 때 돈다
+      - name: 다시 빌드해 띄우기
+        run: $DEPLOY_COMPOSE up -d --build
+
+      - name: backend가 뜰 때까지 기다리기 (최대 3분)
+        run: |
+          for i in $(seq 1 36); do
+            if [ "$(curl -skL -o /dev/null -m 5 -w '%{http_code}' "$DEPLOY_URL/api/health")" = 200 ]; then break; fi
+            sleep 5
+          done
+
+      # 컨테이너가 다시 떴으면 작업이 사라져 있다. 이미 돌고 있는 작업은 submit.sh가 건너뛴다
+      # (cron도 5분마다 하지만 기다리면 아래 점검이 실패한다)
+      - name: Flink 작업 제출
+        run: |
+          for i in $(seq 1 24); do
+            if curl -sf -m 5 localhost:8081/overview >/dev/null; then break; fi
+            sleep 5
+          done
+          for f in streaming/flink/*.sql; do
+            bash streaming/flink/submit.sh "$(basename "$f" .sql)"
+          done
+          sleep 20                      # 방금 제출한 작업이 RUNNING이 될 때까지
+
+      # 실패 항목이 있으면 실행이 실패로 끝난다 (되돌리기는 README "수정한 코드 반영")
+      - name: 배포 점검
+        run: bash infra/scripts/deploy-check.sh "$DEPLOY_URL"
