@@ -5,6 +5,7 @@ import { useAlertStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentItemStore } from '@/stores/currentItem'
 import { useNav } from './useNav'
+import mascotUrl from '@/assets/mascot.svg'
 
 // 공통 상단 메뉴 (docs/screens.md 1절). 메뉴 목록은 constants/navigation.js 하나에서 읽는다.
 // PC: 로고 · 5개 메뉴 · 검색/알림/내 정보/로그아웃. 모바일(768px 미만): 메뉴는 하단 탭 바(AppTabBar)로 옮기고 여기는 아이콘만.
@@ -40,7 +41,10 @@ watch(
 <template>
   <header class="app-header">
     <div class="bar">
-      <RouterLink :to="{ name: 'dashboard' }" class="logo">팜잇</RouterLink>
+      <RouterLink :to="{ name: 'dashboard' }" class="logo">
+        <img :src="mascotUrl" alt="" class="logo-mark" />
+        팜잇
+      </RouterLink>
 
       <nav class="menu" aria-label="주 메뉴">
         <RouterLink
@@ -100,11 +104,17 @@ watch(
   gap: 32px;
 }
 .logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 800;
   font-size: var(--font-size-lg);
   letter-spacing: -0.03em;
   color: var(--color-primary);
   text-decoration: none;
+}
+.logo-mark {
+  height: 34px;
 }
 .menu {
   display: flex;

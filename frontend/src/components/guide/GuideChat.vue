@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import NavIcon from '@/components/layout/NavIcon.vue'
+import mascotUrl from '@/assets/mascot.svg'
 import { GUIDE_GREETING, GUIDE_TOPICS } from '@/constants/guide'
 import { useAuthStore } from '@/stores/auth'
 
@@ -66,13 +66,14 @@ async function ask(topic) {
     <button
       type="button"
       class="fab"
+      :class="{ open }"
       :aria-label="open ? '서비스 안내 닫기' : '서비스 안내 열기'"
       :aria-expanded="open"
       aria-controls="guide-chat"
       @click="open = !open"
     >
       <span v-if="open" aria-hidden="true">✕</span>
-      <NavIcon v-else name="chat" />
+      <img v-else :src="mascotUrl" alt="" />
     </button>
   </div>
 </template>
@@ -93,15 +94,27 @@ async function ask(topic) {
   place-items: center;
   width: 56px;
   height: 56px;
-  border: 0;
+  border: 1px solid var(--color-border-hover);
   border-radius: 50%;
-  background: var(--color-primary);
+  background: var(--color-background-soft);
   color: var(--color-on-primary);
   font-size: var(--font-size-lg);
   box-shadow: 0 4px 14px rgba(90, 60, 20, 0.3);
   cursor: pointer;
 }
+.fab img {
+  height: 40px;
+  margin-top: -4px; /* 새싹만큼 위로 올려 얼굴이 원 가운데에 오게 */
+}
 .fab:hover {
+  background: var(--color-background-mute);
+}
+/* 열려 있을 때는 닫기(✕) 버튼: 강조색 바탕 */
+.fab.open {
+  border-color: transparent;
+  background: var(--color-primary);
+}
+.fab.open:hover {
   background: var(--color-primary-hover);
 }
 .fab:focus-visible,
