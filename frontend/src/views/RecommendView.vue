@@ -49,7 +49,8 @@ import {
 //  - 주간 추천: POST /api/recommendations — 시장 × 이번 주~3주 후, 예상 수령액 순위 (예측 대상 품목만)
 //  - 지금 팔면: POST /api/recommendations/now — 전국 시장 최근 7일 가격 기준 실수령액 순위 (모든 품목)
 // 예측 대상이 아닌 품목은 차트·요약 카드 없이 "지금 팔면" 탭만 보여 준다 (REQ-REC-003).
-const TOP = 10 // 처음에는 상위 10개만, "전체 보기"로 나머지 (사과는 32개 시장 × 4주 = 128행)
+const TOP = 5 // 처음에는 상위 5개만, "10개 더 보기"·"전체 보기"로 나머지 (사과는 32개 시장 × 4주 = 128행)
+const STEP = 10 // "더 보기" 한 번에 늘어나는 행 수
 const route = useRoute()
 const auth = useAuthStore()
 const currentItem = useCurrentItemStore()
@@ -63,7 +64,7 @@ const result = ref(null) // 주간 추천 { data, meta } · 예측 대상이 아
 const nowResult = ref(null) // 지금 팔면 { data, meta }
 const resultError = ref({ weekly: '', now: '' }) // 한쪽만 실패하면(503 등) 그 탭에만 문장으로
 const tab = ref('weekly') // 'weekly' | 'now'
-const showAll = ref(false)
+const shownCount = ref(TOP) // 표에 보여 줄 행 수 (두 탭이 같이 쓴다)
 const weekOptions = desiredWeekOptions(todayKst())
 
 
@@ -121,7 +122,7 @@ async function calculate() {
     now: now.status === 'rejected' ? errorText(now.reason) : '',
   }
   if (!forecast) tab.value = 'now'
-  showAll.value = false
+  shownCount.value = TOP
   loadEvidence(form.value.item_id)
 }
 
@@ -155,13 +156,13 @@ watch(
 const rows = computed(() => result.value?.data.results ?? [])
 const pick = computed(() => bestPick(rows.value))
 const notices = computed(() => holidayNotices(rows.value))
-const shownRows = computed(() => (showAll.value ? rows.value : rows.value.slice(0, TOP)))
+const shownRows = computed(() => rows.value.slice(0, shownCount.value))
 const costs = computed(() => result.value?.meta.costs)
 // 운송비를 어떻게 계산했는지 한 줄 (편도 한 번, 단가를 넣지 않았으면 1톤 트럭 기준 기본 단가)
 const transportNote = (c) =>
   `운송비 = 시장까지 도로 거리 × ${fmt(c.transport_cost_per_km)}원/km${c.transport_cost_is_default ? '(1톤 트럭 연료비 기준 기본값)' : ''} + 통행료, 편도 한 번 기준입니다.`
 const nowRows = computed(() => nowResult.value?.data.results ?? [])
-const shownNowRows = computed(() => (showAll.value ? nowRows.value : nowRows.value.slice(0, TOP)))
+const shownNowRows = computed(() => nowRows.value.slice(0, shownCount.value))
 
 // ── 특수 상황 띠 (REQ-REC-004) ───────────────
 // 내 알림(내 지역·관심 품목 기준으로 이미 걸러짐) 중 최근 2주. 알림 목록에 품목이 없어 품목으로는 못 거른다.
@@ -679,8 +680,14 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                   </table>
                 </div>
                 <div v-if="rows.length > TOP" class="more">
-                  <button type="button" class="link" @click="showAll = !showAll">
-                    {{ showAll ? `상위 ${TOP}개만 보기` : `전체 ${rows.length}개 보기` }}
+                  <template v-if="shownCount < rows.length">
+                    <button type="button" class="link" @click="shownCount += STEP">
+                      {{ Math.min(STEP, rows.length - shownCount) }}개 더 보기
+                    </button>
+                    <button type="button" class="link" @click="shownCount = rows.length">전체 {{ rows.length }}개 보기</button>
+                  </template>
+                  <button v-if="shownCount > TOP" type="button" class="link" @click="shownCount = TOP">
+                    상위 {{ TOP }}개만 보기
                   </button>
                 </div>
                 <p class="hint">
@@ -764,8 +771,14 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                   </table>
                 </div>
                 <div v-if="nowRows.length > TOP" class="more">
-                  <button type="button" class="link" @click="showAll = !showAll">
-                    {{ showAll ? `상위 ${TOP}개만 보기` : `전체 ${nowRows.length}개 보기` }}
+                  <template v-if="shownCount < nowRows.length">
+                    <button type="button" class="link" @click="shownCount += STEP">
+                      {{ Math.min(STEP, nowRows.length - shownCount) }}개 더 보기
+                    </button>
+                    <button type="button" class="link" @click="shownCount = nowRows.length">전체 {{ nowRows.length }}개 보기</button>
+                  </template>
+                  <button v-if="shownCount > TOP" type="button" class="link" @click="shownCount = TOP">
+                    상위 {{ TOP }}개만 보기
                   </button>
                 </div>
                 <p class="hint">
@@ -1226,8 +1239,11 @@ h3 {
   margin-top: 12px;
 }
 .more {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   margin-top: 8px;
-  text-align: center;
 }
 .link {
   border: 0;

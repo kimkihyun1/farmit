@@ -7,7 +7,7 @@ from api.models import CollectLog
 from codes.models import Item, Market
 
 from . import latency
-from .models import RealtimePrice
+from .models import RealtimePrice, SettlePrice
 
 URL = '/api/prices/realtime'
 
@@ -59,8 +59,22 @@ class RealtimePriceApiTest(TestCase):
             'avg_price': 3420.0, 'min_price': 1900.0, 'max_price': 5100.0,
             'volume_kg': 1240.0, 'trade_count': 37,
             'last_auction_at': '2026-11-13T08:42:00+09:00', 'status': 'live',
+            'prev_trade_date': None, 'prev_avg_price': None,
         })
         self.assertEqual(body['meta'], {'collected_at': '2026-11-13T09:05:00+09:00', 'price_unit': '원/kg'})
+
+    def test_직전_거래일_확정가를_함께_준다(self):
+        def settle(day, avg, market=None, grade='ALL'):
+            SettlePrice.objects.create(trade_date=day, market=market or self.m1, item=self.apple, grade=grade,
+                                       avg_price=avg, min_price=avg, max_price=avg, volume_kg=100)
+        settle(date(2026, 11, 10), 3000)
+        settle(date(2026, 11, 12), 3200)                 # 가장 늦은 날이 직전 거래일
+        settle(date(2026, 11, 12), 9000, grade='특')      # 등급별 행은 쓰지 않는다
+        settle(date(2026, 10, 20), 2500, market=self.m2)  # 14일보다 오래된 값은 견주지 않는다
+        self.log(utc(2026, 11, 13, 0, 5))
+        data = self.get(utc(2026, 11, 13, 0, 10), item_id=self.apple.pk).json()['data']
+        self.assertEqual((data[0]['prev_trade_date'], data[0]['prev_avg_price']), ('2026-11-12', 3200.0))
+        self.assertEqual((data[1]['prev_trade_date'], data[1]['prev_avg_price']), (None, None))
 
     def test_거래_없는_시장은_no_trade(self):
         self.log(utc(2026, 11, 13, 0, 5))
