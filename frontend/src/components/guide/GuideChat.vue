@@ -74,6 +74,8 @@ async function ask(topic) {
     >
       <span v-if="open" aria-hidden="true">✕</span>
       <img v-else :src="mascotUrl" alt="" />
+      <!-- 마우스를 올리면 버튼 왼쪽에 뜨는 말풍선 (닫혀 있을 때만) -->
+      <span v-if="!open" class="tip" aria-hidden="true">팜잇 사용법 안내</span>
     </button>
   </div>
 </template>
@@ -89,7 +91,38 @@ async function ask(topic) {
   align-items: flex-end;
   gap: 12px;
 }
+.tip {
+  position: absolute;
+  /* 버튼의 왼쪽 위 대각선(45도). 뾰족한 오른쪽 아래 모서리가 꼬리 노릇을 하며 버튼을 가리킨다 */
+  right: calc(100% - 3px);
+  bottom: calc(100% - 3px);
+  padding: 8px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(90, 60, 20, 0.22);
+  /* 버튼 쪽 모서리에서 살짝 커지며 나타난다 */
+  transform-origin: bottom right;
+  transform: scale(0.85);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
+/* 마우스가 있는 기기에서만 (터치 화면에서는 눌렀을 때 남아 보이지 않게) */
+@media (hover: hover) {
+  .fab:hover .tip,
+  .fab:focus-visible .tip {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
 .fab {
+  position: relative;
   display: grid;
   place-items: center;
   width: 56px;
