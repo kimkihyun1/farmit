@@ -1,6 +1,7 @@
 /*
  * 팜잇 디자인 변수 (K07). 화면·컴포넌트에서는 색·글꼴 값을 직접 쓰지 말고 아래 변수를 쓴다.
- * 다크 모드는 운영체제 설정(prefers-color-scheme)을 따른다 → 색 변수만 바꾸면 모든 화면이 같이 바뀐다.
+ * 다크 모드는 <html data-theme="dark">일 때 켜진다 (stores/theme.js: 처음엔 운영체제 설정, 그 뒤엔 헤더 스위치로 고른 값).
+ * 색 변수만 바꾸면 모든 화면이 같이 바뀐다.
  */
 :root {
   /* 팔레트: 가을 황금 들판 사진에서 뽑은 색 (벼 금색 #e9b359, 볏짚 갈색 #8f5d2c, 먼 산 #a9b7d4, 하늘 크림)
@@ -49,38 +50,36 @@
   --focus-ring: 0 0 0 3px rgba(148, 96, 31, 0.3);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* 해 진 뒤 들판: 짙은 흙색 바탕 + 금색 강조 */
-    --color-page: #15120c;
-    --color-background: #1e1a12;
-    --color-background-soft: #26211a;
-    --color-background-mute: #302a1f;
-    --color-border: rgba(255, 236, 200, 0.09);
-    --color-border-hover: rgba(255, 236, 200, 0.2);
+:root[data-theme='dark'] {
+  /* 해 진 뒤 들판: 짙은 흙색 바탕 + 금색 강조 */
+  --color-page: #15120c;
+  --color-background: #1e1a12;
+  --color-background-soft: #26211a;
+  --color-background-mute: #302a1f;
+  --color-border: rgba(255, 236, 200, 0.09);
+  --color-border-hover: rgba(255, 236, 200, 0.2);
 
-    --color-heading: #f7efdf;
-    --color-text: rgba(247, 239, 223, 0.86);
-    --color-text-muted: rgba(247, 239, 223, 0.58);
+  --color-heading: #f7efdf;
+  --color-text: rgba(247, 239, 223, 0.86);
+  --color-text-muted: rgba(247, 239, 223, 0.58);
 
-    /* 어두운 바탕에서는 금색 + 어두운 글자로 대비를 맞춘다 */
-    --color-primary: #e9b359;
-    --color-primary-hover: #f3c673;
-    --color-primary-soft: rgba(233, 179, 89, 0.15);
-    --color-on-primary: #2a1d08;
-    --color-accent: #e9b359;
-    --color-accent-soft: rgba(233, 179, 89, 0.08);
-    --color-danger: #f0705f;
-    --color-danger-soft: rgba(240, 112, 95, 0.14);
-    --color-on-danger: #1a0600;
-    --color-up: #f2806b;
-    --color-down: #8fa9dd;
-    --color-toast-background: #efe6d3;
-    --color-toast-text: #1e1a12;
+  /* 어두운 바탕에서는 금색 + 어두운 글자로 대비를 맞춘다 */
+  --color-primary: #e9b359;
+  --color-primary-hover: #f3c673;
+  --color-primary-soft: rgba(233, 179, 89, 0.15);
+  --color-on-primary: #2a1d08;
+  --color-accent: #e9b359;
+  --color-accent-soft: rgba(233, 179, 89, 0.08);
+  --color-danger: #f0705f;
+  --color-danger-soft: rgba(240, 112, 95, 0.14);
+  --color-on-danger: #1a0600;
+  --color-up: #f2806b;
+  --color-down: #8fa9dd;
+  --color-toast-background: #efe6d3;
+  --color-toast-text: #1e1a12;
 
-    --shadow-card: 0 0 0 1px rgba(255, 236, 200, 0.04);
-    --focus-ring: 0 0 0 3px rgba(233, 179, 89, 0.35);
-  }
+  --shadow-card: 0 0 0 1px rgba(255, 236, 200, 0.04);
+  --focus-ring: 0 0 0 3px rgba(233, 179, 89, 0.35);
 }
 
 *,
