@@ -8,6 +8,7 @@ import router from './router'
 import http from './api/http'
 import { setupInterceptors } from './api/interceptors'
 import { useAuthStore } from './stores/auth'
+import { useThemeStore } from './stores/theme'
 import { useToastStore } from './stores/toast'
 
 const app = createApp(App)
@@ -27,6 +28,7 @@ setupInterceptors(http, {
   },
   notify: toast.show,
 })
+useThemeStore() // 화면 모드 적용 + 운영체제 설정 변화 따라가기
 auth.init() // CSRF 쿠키 → 내 정보. 회원 전용 화면의 가드는 이 결과를 기다린다
 
 app.use(router)
