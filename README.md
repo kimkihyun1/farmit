@@ -300,6 +300,41 @@ git checkout master               # GitLab에서 문제 MR을 Revert 해 master�
 - 한 번에 하나씩 작게 올린다. 여러 MR을 묶어 올리면 문제가 생겼을 때 원인을 찾기 어렵다.
 - 반영하는 사람은 서버 SSH 접속이 필요하다. 각자 키를 만들어 공개 키를 서버 `~/.ssh/authorized_keys`에 추가하고(`.pem` 파일을 주고받지 않는다), Lightsail 방화벽 22번에 그 사람 IP를 넣는다.
 
+### 자동 배포 (GitLab CI/CD)
+
+위 "수정한 코드 반영"의 `git pull` → `up -d --build` → 점검을 GitLab 버튼 하나로 한다 (`.gitlab-ci.yml`). 서버에 설치한 GitLab Runner가 서버 안에서 명령을 실행하므로, 반영하는 사람에게 SSH 키가 없어도 되고 22번 방화벽에 IP를 넣지 않아도 된다.
+
+**쓰는 법:** `develop` → `master` MR을 합친다 → GitLab **빌드 > 파이프라인**에서 그 커밋의 `deploy` 작업 ▶ 를 누른다 → 작업 로그 끝의 점검 결과가 `모두 통과`인지 본다.
+
+- 자동으로 돌지 않는다. 누르는 시각은 그대로 한국 시간 17시 이후다.
+- 누른 파이프라인의 커밋까지만 반영된다. 서버에서 손으로 고친 파일이 있으면 덮어쓰지 않고 실패한다.
+- CI가 하지 않는 것은 그대로 손으로 한다: 마이그레이션 전 DB 백업, 서버 `.env` 수정, 바뀐 `streaming/flink/*.sql`의 작업 Cancel, `infra/cron/farmit` 다시 복사, 되돌리기.
+
+**러너 설치 (서버에서 처음 한 번):**
+
+1. GitLab **설정 > CI/CD > Runners > 새 프로젝트 러너**: 태그 `farmit-deploy`, **보호됨(Protected)** 체크 → 만들면 나오는 토큰(`glrt-...`)을 복사한다.
+2. 서버에서 (SSH가 안 되는 PC면 Lightsail 콘솔의 브라우저 SSH로 들어간다):
+
+```bash
+# 설치
+curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" | sudo bash
+sudo apt-get install -y gitlab-runner
+
+# ubuntu 사용자로 돌게 다시 등록한다 (기본 사용자 gitlab-runner는 레포 폴더와 docker를 못 쓴다)
+sudo gitlab-runner uninstall
+sudo gitlab-runner install --user=ubuntu --working-directory=/home/ubuntu
+sudo gitlab-runner start
+
+# 이 프로젝트에 연결. 토큰은 명령 기록에 남지 않게 물어볼 때 붙여 넣는다
+sudo gitlab-runner register --url https://lab.ssafy.com --executor shell
+
+# 작업이 "prepare environment"에서 실패하면: 로그아웃 때 화면을 지우는 줄이 러너를 멈추게 한다
+mv ~/.bash_logout ~/.bash_logout.bak
+```
+
+- **보호됨**으로 만들어야 한다. 러너는 서버에서 `ubuntu` 권한으로 `.gitlab-ci.yml`의 명령을 그대로 실행하므로, 보호된 브랜치(`master`)의 파이프라인만 받게 한다. `master`가 **설정 > 저장소 > 보호된 브랜치**에 있는지도 본다.
+- 레포가 `/home/ubuntu/farmit`이 아니거나 도메인이 다르면 `.gitlab-ci.yml`의 `DEPLOY_DIR`·`DEPLOY_URL`을 고친다.
+
 ### 관리 화면 보기 (SSH 터널)
 
 Airflow·Flink·ES·Kibana는 서버의 `127.0.0.1`에만 열려 있다. 내 PC에서 터널을 건 뒤 `http://localhost:8080` 처럼 연다.
