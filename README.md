@@ -27,7 +27,8 @@ ml/            가격 예측 (farmit_ml 운영 패키지, config/ 모델 구성,
 rag/           재배·병해충 문서 수집, 색인, 검색
 infra/         docker-compose, mysql/init(DB 초기화 스크립트), Nginx 등 실행 환경
 docs/          요구사항, 화면, ERD, API 문서
-.gitlab/       MR 템플릿
+.github/       배포 워크플로(workflows/deploy.yml), PR 템플릿
+.gitlab/       MR 템플릿 (GitLab에 옮길 때 쓴다)
 ```
 
 ## 실행
@@ -230,7 +231,7 @@ docker compose -f infra/docker-compose.yml --profile auction run --rm auction-pr
 
 ```bash
 # 1. 코드 받기 + 서버 초기 설정 (끝나면 로그아웃했다가 다시 접속해야 docker 그룹이 적용된다)
-git clone -b master https://lab.ssafy.com/s16/b05/pjt/999_final/final_kimkihyun_yangjeongho.git farmit && cd farmit
+git clone -b master https://github.com/kimkihyun1/farmit.git farmit && cd farmit
 sudo bash infra/scripts/server-setup.sh
 
 # 2. 환경 변수: 빈 값을 채운다. DJANGO_ALLOWED_HOSTS에는 도메인을 적는다 (이 값으로 인증서도 받는다)
@@ -265,7 +266,7 @@ bash infra/scripts/deploy-check.sh https://도메인
 
 ### 수정한 코드 반영
 
-개발은 지금처럼 각자 PC에서 하고 `develop`으로 MR 한다. 서버에 올릴 때 `develop` → `master` MR을 합친 뒤, 서버에서:
+개발은 지금처럼 각자 PC에서 하고 `develop`으로 PR 한다. 서버에 올릴 때 `develop` → `master` PR을 합친 뒤, 서버에서 (버튼으로 하려면 아래 "자동 배포"):
 
 ```bash
 cd farmit && git pull
@@ -291,49 +292,44 @@ $DC exec -T mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-tran
 # 되돌리기: 반영 뒤 문제가 생기면 직전 커밋으로 돌아가 다시 빌드한다
 git log --oneline -5              # 돌아갈 커밋 확인
 git checkout <이전 커밋> && $DC up -d --build
-git checkout master               # GitLab에서 문제 MR을 Revert 해 master를 고친 뒤 다시 pull 한다
+git checkout master               # GitHub에서 문제 PR을 Revert 해 master를 고친 뒤 다시 pull 한다
 ```
 
 - 되돌려도 이미 적용된 마이그레이션은 그대로 남는다. 컬럼을 지우거나 이름을 바꾸는 변경은 옛 코드와 맞지 않을 수 있으니, 백업을 해 두고 "컬럼 추가 → 코드 반영 → 나중에 옛 컬럼 삭제"처럼 나눠서 올린다.
 - 반영은 한국 시간 17시 이후 저녁에 한다. 경매 수집(00~17시), 매일 수집(07:00), 주간 예측(월 08:00)과 겹치지 않는다.
 - `realtime_price` 작업을 경매 시간 중에 다시 제출하면 당일 집계가 그 시점부터 다시 세어진다 (위 "실시간 경매" 참고).
-- 한 번에 하나씩 작게 올린다. 여러 MR을 묶어 올리면 문제가 생겼을 때 원인을 찾기 어렵다.
+- 한 번에 하나씩 작게 올린다. 여러 PR을 묶어 올리면 문제가 생겼을 때 원인을 찾기 어렵다.
 - 반영하는 사람은 서버 SSH 접속이 필요하다. 각자 키를 만들어 공개 키를 서버 `~/.ssh/authorized_keys`에 추가하고(`.pem` 파일을 주고받지 않는다), Lightsail 방화벽 22번에 그 사람 IP를 넣는다.
 
-### 자동 배포 (GitLab CI/CD)
+### 자동 배포 (GitHub Actions)
 
-위 "수정한 코드 반영"의 `git pull` → `up -d --build` → 점검을 GitLab 버튼 하나로 한다 (`.gitlab-ci.yml`). 서버에 설치한 GitLab Runner가 서버 안에서 명령을 실행하므로, 반영하는 사람에게 SSH 키가 없어도 되고 22번 방화벽에 IP를 넣지 않아도 된다.
+위 "수정한 코드 반영"의 `git pull` → `up -d --build` → 점검을 GitHub 버튼 하나로 한다 (`.github/workflows/deploy.yml`). 서버에 설치한 자체 러너(self-hosted runner)가 서버 안에서 명령을 실행하므로, 반영하는 사람에게 SSH 키가 없어도 되고 22번 방화벽에 IP를 넣지 않아도 된다.
 
-**쓰는 법:** `develop` → `master` MR을 합친다 → GitLab **빌드 > 파이프라인**에서 그 커밋의 `deploy` 작업 ▶ 를 누른다 → 작업 로그 끝의 점검 결과가 `모두 통과`인지 본다.
+**쓰는 법:** `develop` → `master` PR을 합친다 → GitHub **Actions > 배포 > Run workflow**에서 브랜치 `master`를 고르고 누른다 → 실행 로그 끝의 점검 결과가 `모두 통과`인지 본다.
 
 - 자동으로 돌지 않는다. 누르는 시각은 그대로 한국 시간 17시 이후다.
-- 누른 파이프라인의 커밋까지만 반영된다. 서버에서 손으로 고친 파일이 있으면 덮어쓰지 않고 실패한다.
-- CI가 하지 않는 것은 그대로 손으로 한다: 마이그레이션 전 DB 백업, 서버 `.env` 수정, 바뀐 `streaming/flink/*.sql`의 작업 Cancel, `infra/cron/farmit` 다시 복사, 되돌리기.
+- 누른 시점의 `master` 커밋까지만 반영된다. 서버에서 손으로 고친 파일이 있으면 덮어쓰지 않고 실패한다. `master`가 아닌 브랜치를 고르면 아무 일도 하지 않는다.
+- 자동 배포가 하지 않는 것은 그대로 손으로 한다: 마이그레이션 전 DB 백업, 서버 `.env` 수정, 바뀐 `streaming/flink/*.sql`의 작업 Cancel, `infra/cron/farmit` 다시 복사, 되돌리기.
+- 서버의 레포는 `origin`이 GitLab이어도 된다. 워크플로가 GitHub 주소를 직접 주고 받아 온다. 서버에서 손으로 `git pull` 할 때는 GitLab이 최신인지 먼저 본다 (아래 "저장소").
 
 **러너 설치 (서버에서 처음 한 번):**
 
-1. GitLab **설정 > CI/CD > Runners > 새 프로젝트 러너**: 태그 `farmit-deploy`, **보호됨(Protected)** 체크 → 만들면 나오는 토큰(`glrt-...`)을 복사한다.
-2. 서버에서 (SSH가 안 되는 PC면 Lightsail 콘솔의 브라우저 SSH로 들어간다):
+1. GitHub **Settings > Actions > Runners > New self-hosted runner** (저장소 소유자만 보인다): Linux · x64를 고르면 내려받기·등록 명령이 토큰과 함께 나온다.
+2. 서버에서 `ubuntu` 사용자로 (SSH가 안 되는 PC면 Lightsail 콘솔의 브라우저 SSH로 들어간다) 화면의 **Download** 명령을 그대로 실행한 뒤, **Configure**의 `./config.sh`에는 라벨을 붙인다:
 
 ```bash
-# 설치
-curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" | sudo bash
-sudo apt-get install -y gitlab-runner
+# 화면에 나온 주소·토큰 그대로, 끝에 --labels만 더한다. 묻는 것은 모두 Enter(기본값)
+./config.sh --url https://github.com/kimkihyun1/farmit --token <화면의 토큰> --labels farmit-deploy
 
-# ubuntu 사용자로 돌게 다시 등록한다 (기본 사용자 gitlab-runner는 레포 폴더와 docker를 못 쓴다)
-sudo gitlab-runner uninstall
-sudo gitlab-runner install --user=ubuntu --working-directory=/home/ubuntu
-sudo gitlab-runner start
-
-# 이 프로젝트에 연결. 토큰은 명령 기록에 남지 않게 물어볼 때 붙여 넣는다
-sudo gitlab-runner register --url https://lab.ssafy.com --executor shell
-
-# 작업이 "prepare environment"에서 실패하면: 로그아웃 때 화면을 지우는 줄이 러너를 멈추게 한다
-mv ~/.bash_logout ~/.bash_logout.bak
+# 화면의 ./run.sh 대신 서비스로 등록한다. 서버가 다시 켜져도 러너가 뜬다. ubuntu 사용자로 돌아야 레포 폴더와 docker를 쓸 수 있다
+sudo ./svc.sh install ubuntu
+sudo ./svc.sh start
+sudo ./svc.sh status               # active (running) 이면 됐다. GitHub Runners 화면에도 Idle로 보인다
 ```
 
-- **보호됨**으로 만들어야 한다. 러너는 서버에서 `ubuntu` 권한으로 `.gitlab-ci.yml`의 명령을 그대로 실행하므로, 보호된 브랜치(`master`)의 파이프라인만 받게 한다. `master`가 **설정 > 저장소 > 보호된 브랜치**에 있는지도 본다.
-- 레포가 `/home/ubuntu/farmit`이 아니거나 도메인이 다르면 `.gitlab-ci.yml`의 `DEPLOY_DIR`·`DEPLOY_URL`을 고친다.
+- 저장소는 **비공개(Private)** 로 둔다. 러너는 서버에서 `ubuntu` 권한으로 워크플로의 명령을 그대로 실행한다. 공개 저장소에서는 외부 사람의 PR이 러너에서 돌 수 있다.
+- 레포가 `/home/ubuntu/farmit`이 아니거나 도메인이 다르면 `.github/workflows/deploy.yml`의 `working-directory`·`DEPLOY_URL`을 고친다.
+- Run workflow 버튼은 `deploy.yml`이 기본 브랜치(`master`)에 들어간 뒤부터 보인다.
 
 ### 관리 화면 보기 (SSH 터널)
 
@@ -349,12 +345,33 @@ ssh -i <키 파일> -L 8080:localhost:8080 -L 8081:localhost:8081 ubuntu@<서버
 - **단위:** 가격은 원/kg, 물량은 kg으로 저장한다.
 - **코드값:** 시장·품목 코드는 코드에 직접 쓰지 않고 market, item 테이블에서 읽는다.
 
+## 저장소
+
+| 원격 | 주소 | 쓰임 |
+|---|---|---|
+| `origin` | https://github.com/kimkihyun1/farmit (비공개) | 개발. 브랜치·PR·배포는 모두 여기서 한다 |
+| `gitlab` | https://lab.ssafy.com/s16/b05/pjt/999_final/final_kimkihyun_yangjeongho | SSAFY 제출용. GitHub에서 합친 것을 옮겨 둔다 |
+
+```bash
+# 처음 받을 때
+git clone https://github.com/kimkihyun1/farmit.git && cd farmit
+git remote add gitlab https://lab.ssafy.com/s16/b05/pjt/999_final/final_kimkihyun_yangjeongho.git
+
+# GitLab으로 옮기기 (GitHub develop에 PR을 합친 뒤, 적어도 주 1회). GitLab의 develop·master에는 직접 푸시하지 않고 브랜치로 올려 MR로 합친다
+git fetch origin
+git push gitlab origin/develop:refs/heads/sync/develop-$(date +%m%d)
+# → GitLab에서 sync/develop-MMDD → develop MR을 만들어 합친다. master도 같은 방법으로 한다 (origin/master → sync/master-MMDD → master)
+```
+
+- GitLab에는 직접 커밋하지 않는다. GitHub → GitLab 한 방향으로만 옮긴다 (양쪽에서 따로 커밋하면 이력이 갈라진다).
+- GitLab의 MR은 "Squash" 없이 합친다. 커밋을 하나로 뭉치면 GitHub와 이력이 달라져 다음에 옮길 때 충돌한다.
+
 ## 브랜치
 
 ```
 master    배포용. 발표·배포 시점에만 develop에서 합친다
 develop   개발 통합. 모든 작업은 여기로 합친다
-feature/ fix/ docs/ chore/   작업 브랜치 (develop에서 만들어 develop으로 MR)
+feature/ fix/ docs/ chore/   작업 브랜치 (develop에서 만들어 develop으로 PR)
 ```
 
 - 브랜치 이름: `종류/영역-내용` (영문 소문자, 하이픈)
@@ -365,7 +382,7 @@ feature/ fix/ docs/ chore/   작업 브랜치 (develop에서 만들어 develop�
   1. `git checkout develop && git pull`
   2. `git checkout -b feature/be-price-api`
   3. 작업 · 커밋 · `git push -u origin feature/be-price-api`
-  4. GitLab에서 develop으로 MR 생성
+  4. GitHub에서 develop으로 PR 생성
   5. 합친 뒤 브랜치 삭제
 
 ## 커밋 메시지
@@ -385,14 +402,14 @@ feature/ fix/ docs/ chore/   작업 브랜치 (develop에서 만들어 develop�
 
 예: `feat: 기간별 가격 조회 API (REQ-PRC-001)`, `fix: 정산 수집 날짜 형식 수정 (REQ-COL-001)`
 
-## MR 규칙
+## PR 규칙
 
-1. `develop`·`master`에 직접 푸시하지 않고 MR로만 합친다.
-2. MR 제목에 요구사항 ID를 넣는다. 예: `[REQ-PRC-001] 기간별 가격 API`
-3. MR 설명은 템플릿(무엇을 / 왜 / 확인 방법)을 채운다.
-4. 상대방이 확인한 뒤 합친다. 급하면 먼저 합치고 MR에 사유를 남긴다.
+1. `develop`·`master`에 직접 푸시하지 않고 PR로만 합친다.
+2. PR 제목에 요구사항 ID를 넣는다. 예: `[REQ-PRC-001] 기간별 가격 API`
+3. PR 설명은 템플릿(무엇을 / 왜 / 확인 방법)을 채운다.
+4. 상대방이 확인한 뒤 합친다. 급하면 먼저 합치고 PR에 사유를 남긴다.
 5. **내가 설명하지 못하는 코드는 합치지 않는다.**
-6. MR은 작게. WBS 카드 하나 = MR 하나.
+6. PR은 작게. WBS 카드 하나 = PR 하나.
 
 ## 보안
 
