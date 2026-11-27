@@ -4,6 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { useAlertStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentItemStore } from '@/stores/currentItem'
+import ThemeToggle from './ThemeToggle.vue'
 import { useNav } from './useNav'
 import mascotUrl from '@/assets/mascot.svg'
 
@@ -60,6 +61,7 @@ watch(
       </nav>
 
       <div class="utils">
+        <ThemeToggle />
         <RouterLink :to="{ name: 'search' }" class="icon-link" aria-label="검색">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />

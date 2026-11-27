@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useThemeStore } from '@/stores/theme'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
 import {
@@ -44,7 +45,8 @@ const props = defineProps({
 const el = ref(null)
 let chart = null
 let resizeObserver = null
-const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
+const theme = useThemeStore()
+watch(() => theme.mode, () => render()) // 라이트·다크를 바꾸면 색 변수를 다시 읽어 그린다
 
 const RANGE = '최저~최고'
 const FORECAST = '예측'
@@ -299,12 +301,10 @@ onMounted(() => {
   render()
   resizeObserver = new ResizeObserver(() => chart?.resize()) // 화면 폭이 바뀌면 다시 맞춘다 (375px 대응)
   resizeObserver.observe(el.value)
-  darkQuery.addEventListener('change', render)
 })
 
 onBeforeUnmount(() => {
   onPanEnd()
-  darkQuery.removeEventListener('change', render)
   resizeObserver?.disconnect()
   chart?.dispose()
 })
