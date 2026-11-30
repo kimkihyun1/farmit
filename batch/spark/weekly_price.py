@@ -16,7 +16,12 @@
 
 실행: docker compose -f infra/docker-compose.yml --profile airflow exec airflow-scheduler \
         sh -c "cd /opt/farmit/spark && python -m weekly_price"
+
+환경 변수 FARMIT_FEATURE_ITEMS=0803,0804 를 주면 예측 품목 대신 그 품목만 만든다 (K63: 품목을 켜기 전에
+미리 적재한 정산으로 피처를 만들어 검증할 때. features.py도 같은 값을 따른다).
 """
+import os
+
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
@@ -32,7 +37,10 @@ def targets(spark: SparkSession):
 
     시장은 등록된 전국 시장 전부다 (K30). 예측 품목은 K31이 전국으로 받으므로 전국 합계(nat_)를 낼 수 있다.
     """
-    items = read(spark, "item").where("is_forecast").select("item_id", F.col("at_code").alias("item_code"))
+    only = [c for c in os.environ.get("FARMIT_FEATURE_ITEMS", "").split(",") if c]
+    items = read(spark, "item")
+    items = items.where(F.col("at_code").isin(only)) if only else items.where("is_forecast")
+    items = items.select("item_id", F.col("at_code").alias("item_code"))
     markets = read(spark, "market").select(F.col("market_id").alias("market_cd"), F.col("name").alias("market_nm"))
     return items, markets
 

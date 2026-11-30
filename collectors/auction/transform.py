@@ -66,11 +66,13 @@ def new_item(row):
     """item 테이블에 없는 품목을 등록할 때 넣을 값. 이름은 중분류명, 분류는 대분류명 (items.json과 같은 기준).
 
     이름이 비어 있으면 화면에서 고를 수 없으므로 None (등록하지 않는다).
+    이름이 '기타'면 무엇인지 알 수 없으므로 품목 목록에서 숨긴다 (is_hidden, 가격은 그대로 저장).
     """
     name = _clean(row.get("gds_mclsf_nm") or "", 50)
     if not name:
         return None
-    return {"at_code": at_code(row), "name": name, "category": _clean(row.get("gds_lclsf_nm") or "", 20)}
+    return {"at_code": at_code(row), "name": name, "category": _clean(row.get("gds_lclsf_nm") or "", 20),
+            "is_hidden": name == "기타"}
 
 
 def is_collect_time(now_kst, last_collected=None):
