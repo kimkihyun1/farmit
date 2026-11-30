@@ -717,6 +717,36 @@ v3 구간은 4개 시장 **테스트** 잔차로 만들어 전국 시장에 쓸 
 - 캠벨얼리(0603 소분류)는 단기 OOF 0.144·테스트 0.143(학습 시장 10곳)으로 기준은 넘는다. 포도를 나눌 때의 후보다.
 - 7.3의 노지 감귤(보류)·깐마늘(예측 불필요)은 그대로다.
 
+**운영 반영 절차 (K63 3·5단계, 2026-12-01 정함)**
+
+과거 적재는 **배포 서버에서 한 번만** 한다 (로컬과 서버에서 두 번 받으면 aT 한도를 이틀 더 쓴다). 품목은 예측이 준비된 뒤에 켠다 —
+먼저 켜면 화면에 "예측 제공" 품목으로 나오는데 예측이 비어 있기 때문이다. 시장 선별(`selection`)은 로컬에서 돌려 설정을 PR로 올린다
+(서버에서 만들면 `git pull`과 부딪히고, 서버 CPU를 오래 쓴다).
+
+| 순서 | 어디서 | 하는 일 |
+|---|---|---|
+| 1 | 서버 | 이 코드가 `master`에 배포된 뒤 DB 백업 (README "수정한 코드 반영") |
+| 2 | 서버 | **미리 적재.** 아직 켜지 않은 품목을 국산만으로 2018년부터 받는다. 받은 달마다 그 품목의 기존 행(매일 수집이 넣은 수입산 섞인 값)을 지우고 넣는다. 품목당 100~450건, 하루 한도(10,000건)에 닿으면 스스로 멈추고 다음 날 같은 명령에 `--start <멈춘 달>`로 잇는다 |
+| 3 | 서버 | **피처.** `FARMIT_FEATURE_ITEMS`로 그 품목만 `ml/data/weekly_<품목>.csv`를 만든다 (기존 예측 품목 파일은 건드리지 않는다) |
+| 4 | 서버 → PC | `weekly_<품목>.csv`를 PC의 `ml/data/`로 가져온다 (scp. 커밋하지 않는 폴더) |
+| 5 | PC | 품목마다 `config/<품목>/`을 만들고(`config/0601` 복사, `item_code`·`horizons`만 바꿈) `selection` → `intervals`. 7.12 실험 수치와 비교해 **재현된 품목만** 남긴다 |
+| 6 | PC | 남은 품목의 `config/<품목>/`과 `items.json`(`is_forecast`, 저장성 품목은 `is_storable`)을 PR → `develop` → `master` → 배포 |
+| 7 | 서버 | `loaddata items`로 품목을 켠다 → 2번 이후 날짜를 `--national --replace --start <2번 실행일> --item …`으로 다시 받는다 (그 사이 매일 수집이 수입산 포함으로 쓴 날) → `features` → 품목마다 `forecast --to-db` (또는 `forecast_weekly` 손으로 실행) |
+| 8 | 서버 | `/api/items?forecast=true`와 품목별 이번 주 예측 행 확인. 주간 예측 시간·메모리·DB 크기 기록 |
+
+```bash
+# 서버 (README의 $DC). 2번: 품목을 몇 개씩 나눠서
+$DC exec airflow-scheduler sh -c "cd /opt/farmit/collectors && python -m settle.at_settle --national --backfill --preload --replace --item 0602 --item 1201"
+# 3번
+$DC exec -e FARMIT_FEATURE_ITEMS=0602,1201 airflow-scheduler sh -c "cd /opt/farmit/spark && python -m features"
+# 5번 (PC, ml/ 에서)
+python -m farmit_ml.selection --item 0602 --no-mlflow && python -m farmit_ml.intervals --item 0602 --no-mlflow
+```
+
+- 2번이 끝나고 7번 전까지는 그 품목의 가격 통계가 "과거는 국산만, 최근 며칠은 수입산 포함"이 된다. 7번에서 맞춰진다.
+- 이미 운영 중인 사과·감자·고구마는 이 코드가 배포된 다음 수집분부터 수입산이 빠진다. 과거 행을 맞추려면 `--national --backfill --replace --item 0601 --item 0501 --item 0502`로 다시 받는다 (약 1,000건).
+- 재현 결과(품목별 실험 vs 운영 수치, 켜지 않은 품목과 사유)는 이 절에 이어 적는다.
+
 **한계**
 - 실험 수치다. 운영 코드는 학습 시장 기준(거래일 수)과 피처 생성(Spark)이 달라 수치가 조금 달라질 수 있다 (7.10·7.11에서 OOF 차이 +0.002~0.006).
 - 하이퍼파라미터·피처는 사과 값을 그대로 썼다. 품목별 날씨·생산량 피처는 넣지 않았다.
