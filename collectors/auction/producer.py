@@ -75,10 +75,10 @@ def register_item(conn, row):
     item = new_item(row)
     if item is None:
         return None
-    query(conn, "INSERT INTO item (item_id, at_code, name, category, is_storable, is_forecast) "
-                "SELECT GREATEST(%s, COALESCE(MAX(item_id), 0) + 1), %s, %s, %s, 0, 0 FROM item "
+    query(conn, "INSERT INTO item (item_id, at_code, name, category, is_storable, is_forecast, is_hidden) "
+                "SELECT GREATEST(%s, COALESCE(MAX(item_id), 0) + 1), %s, %s, %s, 0, 0, %s FROM item "
                 "ON DUPLICATE KEY UPDATE item_id = item_id",
-          (AUTO_ITEM_ID_START, item["at_code"], item["name"], item["category"]))
+          (AUTO_ITEM_ID_START, item["at_code"], item["name"], item["category"], item["is_hidden"]))
     item_id = query(conn, "SELECT item_id FROM item WHERE at_code = %s", (item["at_code"],))[0][0]
     log.info("새 품목 등록: %s %s (%s), item_id %d", item["at_code"], item["name"], item["category"], item_id)
     return item_id

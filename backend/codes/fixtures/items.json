@@ -63,7 +63,8 @@
       "name": "기타",
       "category": "두류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -381,7 +382,8 @@
       "name": "기타",
       "category": "과실류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -954,7 +956,8 @@
       "name": "기타",
       "category": "엽경채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -1403,7 +1406,8 @@
       "name": "기타",
       "category": "양채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -1645,7 +1649,8 @@
       "name": "기타",
       "category": "버섯류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -2085,7 +2090,8 @@
       "name": "기타",
       "category": "근채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -2239,7 +2245,8 @@
       "name": "기타",
       "category": "산채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -2294,7 +2301,8 @@
       "name": "기타",
       "category": "특용작물류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -2855,7 +2863,8 @@
       "name": "기타",
       "category": "수실류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -2866,7 +2875,8 @@
       "name": "기타",
       "category": "과일과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -2877,7 +2887,8 @@
       "name": "기타",
       "category": "과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -2987,7 +2998,8 @@
       "name": "기타",
       "category": "조미채소류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -3196,7 +3208,8 @@
       "name": "기타",
       "category": "인삼류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -3295,7 +3308,8 @@
       "name": "기타",
       "category": "약용작물류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -3306,7 +3320,8 @@
       "name": "기타",
       "category": "난류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {
@@ -3372,7 +3387,8 @@
       "name": "기타",
       "category": "관엽식물류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": false,
+      "is_hidden": true
     }
   },
   {

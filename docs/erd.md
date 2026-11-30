@@ -106,6 +106,7 @@ erDiagram
     string category
     bool is_storable
     bool is_forecast
+    bool is_hidden
     string hs_code
     string ncpms_crop_code
     string nongsaro_code
@@ -228,6 +229,7 @@ erDiagram
 | category | varchar(20) | | 과일·채소 등 |
 | is_storable | boolean | | 저장 후 출하 시점을 고를 수 있는 품목. 기준은 "예측 범위(3~4주) 이상 저장할 수 있는가" (`docs/ml.md` 8.2). 지금 사과·감자·고구마만 true |
 | is_forecast | boolean | | 가격 예측 제공 여부. 사과로 검증한 뒤 저장성 품목으로 넓힌다 (REQ-PRD-006, 지금 사과·감자·고구마). 예측 대상 판단은 이 값으로만 한다 (품목 이름·코드로 분기하지 않음) |
+| is_hidden | boolean | | 품목 목록·검색(`GET /api/items`, `GET /api/search?type=item`)에서 숨길지. 이름이 `기타`인 품목(분류마다 하나씩 있어 이름만으로 무엇인지 알 수 없음)은 true. 가격 수집·저장과 `item_id`로 직접 조회하는 API는 그대로다. 관리 화면에서 바꿀 수 있다 |
 | hs_code | varchar(10) | | 관세청 HS 코드 (수입량 알림) |
 | ncpms_crop_code | varchar(10) | | NCPMS 작물 코드 |
 | nongsaro_code | varchar(10) | | 농사로 품목 코드 |
@@ -341,7 +343,7 @@ erDiagram
 - 인덱스: (market_id, item_id, auction_at)
 - `source_key`: `auctn_seq`(경매고유번호)·`spm_no`(원표번호)만으로는 겹친다. 같은 원표가 시각을 달리해 나눠 낙찰되므로 낙찰 일시까지 합친다 (2026-11-06 실제 응답으로 확인).
 - 단위(`unit_nm`)가 kg가 아니거나 `unit_qty`가 0인 건은 환산할 수 없어 저장하지 않는다. 원본(포장 단위)은 Kafka 메시지의 `raw`에 그대로 담긴다.
-- `item`에 없는 품목(`at_code`)은 프로듀서가 `item`에 등록한 뒤 저장한다 (2026-11-19부터. 이름 = 중분류명, 분류 = 대분류명, `is_storable`·`is_forecast` = false). 자동 등록 품목의 `item_id`는 10000번부터다: 초기 데이터 `backend/codes/fixtures/items.json`이 pk를 직접 적으므로(1~9999) 번호가 겹치지 않게 띄운다. 이름이 비어 등록할 수 없는 건만 저장하지 않고 로그에 건수를 남긴다.
+- `item`에 없는 품목(`at_code`)은 프로듀서가 `item`에 등록한 뒤 저장한다 (2026-11-19부터. 이름 = 중분류명, 분류 = 대분류명, `is_storable`·`is_forecast` = false, 이름이 `기타`면 `is_hidden` = true). 자동 등록 품목의 `item_id`는 10000번부터다: 초기 데이터 `backend/codes/fixtures/items.json`이 pk를 직접 적으므로(1~9999) 번호가 겹치지 않게 띄운다. 이름이 비어 등록할 수 없는 건만 저장하지 않고 로그에 건수를 남긴다.
 
 ### 2.4 날씨
 
@@ -407,6 +409,7 @@ erDiagram
 |---|---|---|
 | `market` | `is_collect`, `is_reference` | false |
 | `item` | `is_storable`, `is_forecast` | false |
+| `item` | `is_hidden` | false (DB에도 기본값이 있다, `db_default`) |
 | `collect_log` | `row_count`, `api_calls` | 0 |
 | `user_profile` | `loss_rate` | 0 |
 
