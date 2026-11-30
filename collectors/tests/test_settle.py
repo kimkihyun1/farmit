@@ -53,6 +53,23 @@ class AggUnitTest(unittest.TestCase):
         self.assertEqual(dict(a.skipped), {"item_없음": 1, "kg_아님": 1, "물량·금액_0이하": 2, "값_오류": 1})
         self.assertEqual(len(a.rows()), 2)   # 정상 1행 → 등급 + ALL
 
+    def test_forecast_item_keeps_domestic_only(self):
+        """예측 품목(domestic_only)은 수입산 행을 건너뛴다: 소분류에 '수입'이 있거나 산지가 국내 시도가 아니다 (K63)."""
+        rows = [{**row(qty="100", tot="1000000"), "plor_nm": "경상북도 영주시", "gds_sclsf_nm": "부사"},
+                {**row(qty="100", tot="1000000"), "plor_nm": "", "gds_sclsf_nm": "기타"},              # 산지가 비면 국산으로 본다
+                {**row(qty="100", tot="100000"), "plor_nm": "중국", "gds_sclsf_nm": "기타"},
+                {**row(qty="100", tot="100000"), "plor_nm": "수입산", "gds_sclsf_nm": "기타"},
+                {**row(qty="100", tot="100000"), "plor_nm": "전라남도 무안군", "gds_sclsf_nm": "양파(수입)"}]
+        a = at_settle.Agg("250001", {"0305": 5}, domestic_only={"0305"})
+        for r in rows:
+            a.add(r)
+        self.assertEqual(dict(a.skipped), {"수입산": 3})
+        self.assertEqual({r["grade"]: r["volume_kg"] for r in a.rows()}["ALL"], D("200.0"))
+
+        b = self.agg(rows)   # 예측 품목이 아니면 수입산도 합친다
+        self.assertEqual(dict(b.skipped), {})
+        self.assertEqual({r["grade"]: r["volume_kg"] for r in b.rows()}["ALL"], D("500.0"))
+
     def test_month_chunks(self):
         self.assertEqual(list(at_settle.month_chunks(date(2026, 11, 20), date(2027, 1, 3))), [
             (date(2026, 11, 20), date(2026, 11, 30)), (date(2026, 12, 1), date(2026, 12, 31)),
