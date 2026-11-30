@@ -376,6 +376,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | `forecast` | - | `true`면 가격 예측 제공 품목만 |
 
 `forecast`가 `true`·`false`가 아니면 `400 INVALID_PARAMETER`. 일치하는 품목이 없으면 `200` + `data: []`.
+숨김 품목(`item.is_hidden`, 이름이 `기타`인 품목)은 목록에 나오지 않는다. `GET /api/search?type=item`도 같다.
 
 **200**
 ```json

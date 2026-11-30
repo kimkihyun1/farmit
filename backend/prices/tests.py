@@ -204,6 +204,12 @@ class MarketItemApiTest(PriceApiBase):
         self.assertEqual(set(res.json()['data'][0]),
                          {'item_id', 'name', 'category', 'is_storable', 'is_forecast'})
 
+    def test_items_excludes_hidden(self):
+        Item.objects.create(at_code='0699', name='기타', category='과일', is_hidden=True)
+        names = [i['name'] for i in self.client.get('/api/items').json()['data']]
+        self.assertEqual(names, ['사과', '배'])
+        self.assertEqual(self.client.get('/api/items', {'q': '기타'}).json()['data'], [])
+
     def test_items_forecast_filter(self):
         res = self.client.get('/api/items', {'forecast': 'true'})
         self.assertEqual([i['name'] for i in res.json()['data']], ['사과'])
