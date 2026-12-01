@@ -32,12 +32,14 @@ EXCLUDE_GRADES = ["등외", "하", "5등", "6등", "7등", "8등", "9등"]   # �
 OUTLIER_RATIO = 5   # 품목·월 전국 중앙값의 1/5배 미만·5배 초과는 이상치 (실험 코드와 같다)
 
 
-def targets(spark: SparkSession):
+def targets(spark: SparkSession, codes=None):
     """(예측 대상 품목, 집계할 시장). 코드값은 테이블에서 읽는다 (CLAUDE.md 2절).
+
+    codes(aT 품목 코드 목록)를 주면 그 품목만 고른다 (features.py가 품목을 묶음으로 나눠 부를 때).
 
     시장은 등록된 전국 시장 전부다 (K30). 예측 품목은 K31이 전국으로 받으므로 전국 합계(nat_)를 낼 수 있다.
     """
-    only = [c for c in os.environ.get("FARMIT_FEATURE_ITEMS", "").split(",") if c]
+    only = codes if codes is not None else [c for c in os.environ.get("FARMIT_FEATURE_ITEMS", "").split(",") if c]
     items = read(spark, "item")
     items = items.where(F.col("at_code").isin(only)) if only else items.where("is_forecast")
     items = items.select("item_id", F.col("at_code").alias("item_code"))
@@ -99,8 +101,8 @@ def national(d: DataFrame) -> DataFrame:
     return q.join(p, ["item_id", "week"], "left")
 
 
-def build(spark: SparkSession) -> DataFrame:
-    items, markets = targets(spark)
+def build(spark: SparkSession, codes=None) -> DataFrame:
+    items, markets = targets(spark, codes)
     item_ids = [r.item_id for r in items.collect()]
     market_cds = [r.market_cd for r in markets.collect()]
     d = drop_outliers(daily(spark, item_ids, market_cds)).cache()
