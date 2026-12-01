@@ -124,11 +124,12 @@
 
 ### 3.2 주산지 (`item_producing_area`)
 
-`python -m weather.producing_area [--items 사과 …]` (K29). 키 두 개(`DATA_GO_KR_KEY`, `KMA_APIHUB_KEY`)가 필요하다.
+`python -m weather.producing_area [--items 사과 …]` (K29). 키는 `DATA_GO_KR_KEY` 하나만 필요하다 (2026-12-01부터. 그 전에는 `KMA_APIHUB_KEY`도 썼다).
 
 - 원산지: aT 정산(2절)을 최근 1년, 수집 대상 시장마다 다시 받는다. `settle_price`는 원산지를 저장하지 않기 때문이다. `plor_nm`은 `"경상북도 영주시"`처럼 시도·시군구로 오고, 통합 시도(`전남광주통합특별시 …`)도 섞여 온다. kg 단위 행만 더한다.
 - 고르는 기준: 시군구 물량 비중이 큰 순서로 누적 80%까지, 한 곳이 3% 미만이면 거기서 멈춘다. 2026-11-15 사과: 원산지 102곳 중 8곳(합계 약 70%), 정산 호출 70건.
-- 관측소 연결: 시군구 위치 = 그 시군구 안 기상청 지점(ASOS+AWS, 3.1절 API의 `inf=SFC`·`inf=AWS`)의 평균 위경도. 가장 가까운 `weather_station`을 잇는다 (사과 8곳 모두 30km 이내).
+- 관측소 연결: 시군구 위치 = 시군구 중심 좌표(`collectors/weather/sigungu_coords.json`, `backend/codes/fixtures/sigungu_coords.json`의 사본, OpenStreetMap Nominatim). 가장 가까운 `weather_station`을 잇는다 (230개 시군구 모두 30.2km 이내). 2026-12-01 전에는 그 시군구 안 기상청 지점(ASOS+AWS, 3.1절 API)의 평균 위경도를 썼는데, 배포 서버(AWS)에서 API허브 접속이 시간 초과로 막혀 바꿨다. 세종은 원산지가 읍·면으로 와도 `세종시` 하나로 묶는다.
+- 고른 시군구가 모두 좌표 파일에 없으면 그 품목의 기존 주산지를 지우지 않고 오류로 남긴다.
 - 다시 돌리면 그 품목의 주산지를 이번 결과로 바꾼다 (빠진 시군구는 지운다).
 
 ## 4. 한국천문연구원 특일 정보 (공휴일)

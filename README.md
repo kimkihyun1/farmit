@@ -79,7 +79,7 @@ docker compose -f infra/docker-compose.yml exec backend python manage.py loaddat
 - `items.json`의 품목은 실시간 경매 응답에 나온 것을 모은 것이다 (2026-11-19에 최근 7일치에서 빠진 87개를 더해 242개). 같은 날 정산 자료에만 나오는 농산·기타 품목 70개(최근 8주, 두릅·수수·머루 등)를 더해 312개다. 정산에만 나오는 수산물 207개는 농업인 대상 서비스라 넣지 않았다. 목록에 없는 품목이 실시간 경매에 나오면 수집기가 `item` 테이블에 바로 등록하고(로그 `새 품목 등록`, `item_id` 10000번부터) 그 낙찰도 저장한다. 이 품목은 DB에만 있고 `items.json`에는 없다. `items.json`에 품목을 더할 때는 pk를 9999 이하로 쓰고, DB에 이미 자동 등록된 품목 코드(`at_code`)는 넣지 않는다(넣으면 `loaddata`가 중복 오류로 멈춘다). 자동 등록 품목의 정산 가격은 다음 날 매일 수집부터 쌓이므로, 과거 추이가 필요하면 `settle.at_settle --all-items --start 날짜`로 다시 받는다.
 - `markets_collect.json`은 처음 정한 5곳(4곳 + 가락), `markets_national.json`은 나머지 전국 시장이다. 2026-11-18부터 32곳 모두 수집 대상(`is_collect`)이다.
 - 시장 위도·경도는 도매시장 위치(OpenStreetMap 기준, 2026-11-17)다. 원주·강릉·전주·익산·정읍·순천·안동 7곳은 2026-11-18 시장 장소·주소 자료로 보정했다(원주·순천·안동은 카카오맵 장소 좌표와 65m 이내, 정읍은 약 150m 차이). 지도 표시·거리 계산용 대표 좌표이며 출하 차량 진입점과는 다를 수 있다. 좌표가 `0`인 시장이 생기면 `/api/recommendations/now`는 거리를 비우고 운송비를 반영하지 않는다.
-- 회원 위치 좌표(`user_profile.lat`·`lng`)는 시군구 중심 좌표다(OpenStreetMap Nominatim의 행정구역 대표 좌표, 2026-11-19, © OpenStreetMap contributors). 가입·내 정보 수정 때 `backend/codes/fixtures/sigungu_coords.json`에서 찾아 채운다. 시군구 목록(`frontend/src/constants/regions.js`)을 고치면 `python backend/codes/fixtures/build_sigungu_coords.py`로 다시 만든다.
+- 회원 위치 좌표(`user_profile.lat`·`lng`)는 시군구 중심 좌표다(OpenStreetMap Nominatim의 행정구역 대표 좌표, 2026-11-19, © OpenStreetMap contributors). 가입·내 정보 수정 때 `backend/codes/fixtures/sigungu_coords.json`에서 찾아 채운다. 같은 파일의 사본(`collectors/weather/sigungu_coords.json`)을 주산지 계산(`weather.producing_area`)에서 시군구 위치로도 쓴다. 시군구 목록(`frontend/src/constants/regions.js`)을 고치면 `python backend/codes/fixtures/build_sigungu_coords.py`로 다시 만들고, 만든 파일을 `collectors/weather/`에도 복사한다(테스트가 두 파일이 같은지 본다).
 - 판매 추천의 운송비는 `도로 거리 × km당 단가 + 통행료`(편도 한 번)다. 도로 거리·통행료는 카카오모빌리티 자동차 길찾기(`.env`의 `KAKAO_NAVI_KEY`, 1종 차량·하이패스 아님)로 시군구 중심 → 시장을 조회해 `market_route`에 저장하고 다시 쓴다. 한 시군구를 처음 조회할 때만 시장 수(32)만큼 부른다. 키가 없거나 조회에 실패하면 직선거리로 계산한다. 단가를 넣지 않은 회원은 기본 단가 170원/km(1톤 트럭 포터2 경유 연비 약 9.3km/L, 경유 약 1,600원/L로 잡은 연료비, `TRANSPORT_DEFAULT_COST_PER_KM`)를 쓴다.
 - `.env`의 `MYSQL_*` 값과 `infra/mysql/init/` 스크립트는 **DB 볼륨이 비어 있을 때(첫 실행)만** 적용된다. 바꾼 뒤에는 `down -v`로 볼륨을 지우고 다시 띄운다.
 - backend는 시작할 때 `migrate`를 먼저 실행한다.
@@ -315,7 +315,7 @@ git checkout master               # GitHub에서 문제 PR을 Revert 해 master�
 **데이터 작업 (`.github/workflows/data-jobs.yml`):** Actions > **데이터 작업** > Run workflow(브랜치 `master`). 같은 러너가 서버에 있는 코드 그대로 데이터만 다시 계산한다 (코드를 받지 않는다. 서버에 collectors 이미지가 없을 때만 처음 한 번 빌드한다).
 
 - `주산지+과거사례`: 입력한 품목(띄어쓰기로 구분, 15개 안쪽)의 주산지를 정산 원산지로 다시 계산한 뒤(`weather.producing_area`), 과거 사례를 다시 계산한다(`past_case`). 품목 하나에 aT 정산 API 약 420회 이상이라 15개면 2시간 가까이 걸릴 수 있다. 한국 시간 13시~19시에 누른다 (07시 정산 수집, 21:05 airflow-scheduler 재시작, 월요일 08시 주간 예측을 피한다).
-- 정산은 받았는데 결과가 0건인 품목은 주산지가 비워진다. API 오류·한도 초과로 멈추면 기존 주산지가 남는다.
+- 정산은 받았는데 원산지 결과가 0건인 품목은 주산지가 비워진다. 고른 시군구가 모두 좌표 파일에 없을 때와 API 오류·한도 초과로 멈출 때는 기존 주산지가 남는다.
 - 배포와 같은 실행 그룹이라 동시에 돌지 않는다. 데이터 작업 중 배포가 기다리고 있을 때 데이터 작업을 또 누르면 기다리던 배포가 취소된다.
 - `과거사례만`: `past_case`만 다시 계산한다 (몇십 초).
 - 주산지가 생긴 품목은 과거 사례(날씨 사건)와 주산지 기상특보·예찰 알림에도 함께 쓰인다.
