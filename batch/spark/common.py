@@ -8,6 +8,7 @@ import os
 from pyspark.sql import DataFrame, SparkSession
 
 JDBC_JAR = "/opt/spark-jars/mysql-connector-j-8.4.0.jar"   # Dockerfile이 받아 둔 드라이버
+FETCH_SIZE = 10000   # JDBC로 한 번에 받는 행 수 (_jdbc_url의 useCursorFetch와 같이 써야 MySQL에서 효과가 있다)
 
 
 def session(app: str) -> SparkSession:
@@ -29,12 +30,14 @@ def session(app: str) -> SparkSession:
 def _jdbc_url() -> str:
     host, port, db = os.environ.get("DB_HOST", "mysql"), os.environ.get("DB_PORT", "3306"), os.environ["MYSQL_DATABASE"]
     # connectionTimeZone=UTC: DATETIME 값을 UTC 그대로 읽는다 (드라이버가 JVM 시간대로 바꾸지 않게)
-    return f"jdbc:mysql://{host}:{port}/{db}?connectionTimeZone=UTC&characterEncoding=UTF-8"
+    # useCursorFetch=true: 결과를 FETCH_SIZE 행씩 나눠 받는다. 없으면 MySQL 드라이버가 결과 전체를 메모리에 올려
+    # 정산 수백만 행을 읽을 때 드라이버 힙(1g)이 넘친다 (2026-12-01 예측 품목 27개에서 Java heap space)
+    return f"jdbc:mysql://{host}:{port}/{db}?connectionTimeZone=UTC&characterEncoding=UTF-8&useCursorFetch=true"
 
 
 def _props() -> dict:
     return {"user": os.environ["MYSQL_USER"], "password": os.environ["MYSQL_PASSWORD"],
-            "driver": "com.mysql.cj.jdbc.Driver"}
+            "driver": "com.mysql.cj.jdbc.Driver", "fetchsize": str(FETCH_SIZE)}
 
 
 def read(spark: SparkSession, table_or_query: str) -> DataFrame:
