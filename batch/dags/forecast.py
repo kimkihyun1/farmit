@@ -78,7 +78,10 @@ with DAG(
 
     check = check_task("check", "price holiday")                  # 예측 피처가 쓰는 원천 (docs/ml.md 3.1절)
     check_weather = check_task("check_weather", "weather")        # 과거 사례의 날씨 사건
-    features = BashOperator(task_id="features", bash_command=f"cd {SPARK} && python -m features")
+    # 피처는 품목을 묶음으로 나눠 읽어 시간이 품목 수에 비례한다. 배포 서버에서 27개 품목이 45분 걸려(2026-12-01)
+    # 기본 제한 30분으로는 매번 끊긴다 → 90분 (docs/infra-memory.md 5절)
+    features = BashOperator(task_id="features", bash_command=f"cd {SPARK} && python -m features",
+                            execution_timeout=timedelta(minutes=90))
     past_case = BashOperator(task_id="past_case", bash_command=f"cd {SPARK} && python -m past_case")
 
     @task
