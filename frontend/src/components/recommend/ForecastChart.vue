@@ -6,7 +6,7 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, MarkLineComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
-// 가격 추이와 4주 예측 (SCR-005, REQ-PRD-001·002): 실제 주평균 선 + 예측 점선 + 80% 예측 범위 띠.
+// 가격 추이와 예측: 저장성 4주, 단기 품목 2주 (SCR-005, REQ-PRD-001·002): 실제 주평균 선 + 예측 점선 + 80% 예측 범위 띠.
 // 계열 계산은 utils/recommend.js forecastSeries (테스트 있음). 여기서는 그리기만 한다.
 echarts.use([LineChart, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent, CanvasRenderer])
 
@@ -132,7 +132,7 @@ watch(() => props.series, render)
 </script>
 
 <template>
-  <div ref="el" class="chart" role="img" aria-label="가격 추이와 4주 예측 차트"></div>
+  <div ref="el" class="chart" role="img" aria-label="가격 추이와 예측 차트"></div>
 </template>
 
 <style scoped>

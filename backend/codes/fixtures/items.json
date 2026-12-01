@@ -120,8 +120,8 @@
       "at_code": "0602",
       "name": "배",
       "category": "과실류",
-      "is_storable": false,
-      "is_forecast": false,
+      "is_storable": true,
+      "is_forecast": true,
       "ncpms_crop_code": "FT010602"
     }
   },
@@ -133,7 +133,7 @@
       "name": "포도",
       "category": "과실류",
       "is_storable": false,
-      "is_forecast": false,
+      "is_forecast": true,
       "hs_code": "080610",
       "ncpms_crop_code": "FT040603"
     }
@@ -157,8 +157,8 @@
       "at_code": "0605",
       "name": "단감",
       "category": "과실류",
-      "is_storable": false,
-      "is_forecast": false,
+      "is_storable": true,
+      "is_forecast": true,
       "ncpms_crop_code": "FT060605"
     }
   },
@@ -249,8 +249,8 @@
       "at_code": "0615",
       "name": "만감",
       "category": "과실류",
-      "is_storable": false,
-      "is_forecast": false
+      "is_storable": true,
+      "is_forecast": true
     }
   },
   {
@@ -427,7 +427,7 @@
       "name": "수박",
       "category": "과일과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -438,7 +438,7 @@
       "name": "토마토",
       "category": "과일과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -449,7 +449,7 @@
       "name": "딸기",
       "category": "과일과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -471,7 +471,7 @@
       "name": "방울토마토",
       "category": "과일과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -482,7 +482,7 @@
       "name": "오이",
       "category": "과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -493,7 +493,7 @@
       "name": "호박",
       "category": "과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -504,7 +504,7 @@
       "name": "가지",
       "category": "과채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -527,7 +527,7 @@
       "name": "얼갈이배추",
       "category": "엽경채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -615,7 +615,7 @@
       "name": "부추",
       "category": "엽경채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -626,7 +626,7 @@
       "name": "깻잎",
       "category": "엽경채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -1013,8 +1013,8 @@
       "at_code": "1105",
       "name": "연근",
       "category": "근채류",
-      "is_storable": false,
-      "is_forecast": false
+      "is_storable": true,
+      "is_forecast": true
     }
   },
   {
@@ -1035,8 +1035,8 @@
       "at_code": "1201",
       "name": "양파",
       "category": "조미채소류",
-      "is_storable": false,
-      "is_forecast": false,
+      "is_storable": true,
+      "is_forecast": true,
       "hs_code": "070310",
       "ncpms_crop_code": "VC041201"
     }
@@ -1049,7 +1049,7 @@
       "name": "대파",
       "category": "조미채소류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -1082,7 +1082,7 @@
       "name": "풋고추",
       "category": "조미채소류",
       "is_storable": false,
-      "is_forecast": false,
+      "is_forecast": true,
       "ncpms_crop_code": "VC011205"
     }
   },
@@ -1141,8 +1141,8 @@
       "at_code": "1210",
       "name": "생강",
       "category": "조미채소류",
-      "is_storable": false,
-      "is_forecast": false
+      "is_storable": true,
+      "is_forecast": true
     }
   },
   {
@@ -1219,7 +1219,7 @@
       "name": "브로콜리(녹색꽃양배추)",
       "category": "양채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -1329,7 +1329,7 @@
       "name": "파프리카",
       "category": "양채류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -1561,7 +1561,7 @@
       "name": "느타리버섯",
       "category": "버섯류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -1583,7 +1583,7 @@
       "name": "표고버섯",
       "category": "버섯류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {
@@ -1627,7 +1627,7 @@
       "name": "새송이버섯",
       "category": "버섯류",
       "is_storable": false,
-      "is_forecast": false
+      "is_forecast": true
     }
   },
   {

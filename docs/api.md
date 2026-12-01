@@ -623,6 +623,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 - `is_stale`: 기준 주가 이번 주 월요일보다 이르면 `true` (이번 주 예측 작업이 아직 안 돎).
 - 품목의 예측은 있지만 요청한 `market_id`의 예측만 없으면(참고 시장 등) `200` + `data: []`.
 - `horizon` 1 = 이번 주, 4 = 3주 후. `target_week`는 그 주 월요일.
+- **품목마다 `horizon` 범위가 다르다 (K63, REQ-PRD-006).** 저장성 품목(`is_storable` true)은 1~4, 단기 품목은 **1~2만** 온다. 응답 모양은 같고 행 수만 다르다. 화면은 받은 행의 가장 큰 `horizon`으로 몇 주를 보여 줄지 정한다 (값을 코드에 적지 않는다).
 - `holiday_notice`: 대상 주가 명절(설날·추석)에서 21일 이내이면 주의 문구, 아니면 `null` (REQ-PRD-003).
 - 예측 대상이 아닌 품목(`is_forecast` false): `200`, `data: []`, `meta.forecast_available: false`, `meta.message`.
 
@@ -733,6 +734,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 }
 ```
 - `results`는 `net_won` 큰 순서. 같으면 시장 코드·`horizon` 순.
+- 단기 품목은 `results`가 시장 × 이번 주·다음 주(`horizon` 1~2)뿐이다 (K63). `desired_week`가 그 밖의 주면 `is_desired`가 true인 행이 없다.
 - `is_closed`: 그 시장의 휴장일(`market_closure`)이 대상 주(월~일)에 들어 있음 (REQ-REC-005). 순위에서 빼지 않고 표시만 한다.
 - `distance_km`: 내 정보에 위치(`lat`·`lng`)가 없으면 `null`, 운송비는 0, `meta.costs.transport_applied: false`.
 - `distance_type`: `road`(도로 거리) 또는 `straight`(직선거리, 길찾기를 쓰지 못했을 때). 거리가 없으면 `null`. `toll_won`: 통행료(원). 도로 거리가 아니면 `null`. `transport_won`에 이미 들어 있다.

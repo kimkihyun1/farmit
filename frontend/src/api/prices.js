@@ -13,7 +13,7 @@ export async function fetchRealtimePrices(itemId) {
 }
 
 /**
- * 주간 가격 예측 GET /api/forecasts (docs/api.md 2.5, K13). 가장 최근 기준 주의 시장 × horizon 1~4 행.
+ * 주간 가격 예측 GET /api/forecasts (docs/api.md 2.5, K13). 가장 최근 기준 주의 시장 × horizon 행 (저장성 1~4, 단기 품목 1~2).
  * 반환: { data: [{ market_name, horizon, pred_price, lower80, upper80, last_week_price, holiday_notice, ... }],
  *        meta: { forecast_available, base_week, is_stale, message? } }
  * 예측 대상이 아닌 품목은 200 + forecast_available false, 예측 행이 아직 없으면 503 DATA_NOT_READY.
