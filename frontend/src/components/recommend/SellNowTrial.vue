@@ -94,7 +94,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
       <!-- 서버가 준 안내 (운송비 미반영, 오래된 기준일 등) -->
       <p v-for="w in result.meta.warnings" :key="w" class="warning">{{ w }}</p>
       <div v-if="!result.meta.costs.transport_applied" class="join">
-        <p>가입하고 내 위치를 넣으면 운송비까지 빼고 계산합니다. 4주 뒤까지 언제 팔지도 비교해 드립니다.</p>
+        <p>가입하고 내 위치를 넣으면 운송비까지 빼고 계산합니다. 길게는 4주 뒤까지 언제 팔지도 비교해 드립니다.</p>
         <BaseButton :to="{ name: 'signup' }">내 위치로 운송비까지 계산</BaseButton>
       </div>
     </template>

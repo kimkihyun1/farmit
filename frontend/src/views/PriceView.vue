@@ -86,7 +86,7 @@ async function loadForecast() {
   for (const r of history?.data ?? []) {
     if (r.horizon === 1) byWeek.set(r.target_week, { ...r, period: r.target_week, kind: 'past' })
   }
-  // 앞으로의 예측: 가장 최근 기준 주의 이번 주~3주 후
+  // 앞으로의 예측: 가장 최근 기준 주의 이번 주~3주 후 (단기 품목은 다음 주까지)
   for (const r of upcoming?.data ?? []) byWeek.set(r.target_week, { ...r, period: r.target_week, kind: 'upcoming' })
   forecast.value = [...byWeek.values()]
 }

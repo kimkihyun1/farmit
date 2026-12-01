@@ -25,6 +25,7 @@ import {
   bestPick,
   closedText,
   desiredWeekOptions,
+  forecastWeeks,
   forecastSeries,
   harvestPeriods,
   holidayNotices,
@@ -43,7 +44,7 @@ import {
 } from '@/utils/recommend'
 
 // SCR-005 판매 추천 = "오늘의 판매 판단" (REQ-REC-001~007, REQ-PRD-001~003, REQ-HIS-002, docs/api.md 2.5).
-// 위에서부터: 특수 상황 띠(최근 2주 내 알림) → 요약 카드 3개 → 가격 추이와 4주 예측 차트 → 예측 성적표 → 판매 추천 표 → 과거 사례.
+// 위에서부터: 특수 상황 띠(최근 2주 내 알림) → 요약 카드 3개 → 가격 추이와 예측 차트(저장성 4주, 단기 품목 2주) → 예측 성적표 → 판매 추천 표 → 과거 사례.
 // 오른쪽(모바일은 아래)에 판매 상담 채팅 패널 (ChatPanel, 지금 보는 품목으로 질문).
 // 판매 추천은 들어오자마자 물량 10kg·내 정보 비용으로 계산하고, "조건 바꾸기"에서 물량·시기·비용을 바꾸면 다시 계산한다.
 //  - 주간 추천: POST /api/recommendations — 시장 × 이번 주~3주 후, 예상 수령액 순위 (예측 대상 품목만)
@@ -65,7 +66,6 @@ const nowResult = ref(null) // 지금 팔면 { data, meta }
 const resultError = ref({ weekly: '', now: '' }) // 한쪽만 실패하면(503 등) 그 탭에만 문장으로
 const tab = ref('weekly') // 'weekly' | 'now'
 const shownCount = ref(TOP) // 표에 보여 줄 행 수 (두 탭이 같이 쓴다)
-const weekOptions = desiredWeekOptions(todayKst())
 
 
 onMounted(async () => {
@@ -246,6 +246,13 @@ watch(
     loadCases(itemId)
   },
 )
+// 이 품목이 예측하는 주 수: 저장성 4, 단기 2 (K63). 예측을 아직 못 불렀으면 4로 둔다
+const weeksAhead = computed(() => forecastWeeks(forecast.value?.rows) || 4)
+const weekOptions = computed(() => desiredWeekOptions(todayKst(), weeksAhead.value))
+// 고른 희망 시기가 이 품목의 예측 범위 밖이면 '상관없음'으로 돌린다 (4주 품목에서 단기 품목으로 바꿨을 때)
+watch(weekOptions, (options) => {
+  if (form.value?.desired_week && !options.some((o) => o.value === form.value.desired_week)) form.value.desired_week = ''
+})
 // 예측 시장 목록 (예측이 있는 시장, 처음 나온 순서)
 const forecastMarkets = computed(() => {
   const seen = new Map()
@@ -397,10 +404,10 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
               <p v-else class="stat-sub">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
             </div>
             <div class="card stat">
-              <p class="stat-label">2주 후 예측가<InfoTip term="range80" /></p>
-              <template v-if="cards?.twoWeeks">
-                <p class="stat-value accent">{{ fmt(cards.twoWeeks.price) }}<span class="unit">원/kg</span></p>
-                <p class="stat-sub">예상 범위 {{ fmt(cards.twoWeeks.lower) }} ~ {{ fmt(cards.twoWeeks.upper) }}</p>
+              <p class="stat-label">{{ horizonLabel(cards?.ahead?.horizon ?? 3) }} 예측가<InfoTip term="range80" /></p>
+              <template v-if="cards?.ahead">
+                <p class="stat-value accent">{{ fmt(cards.ahead.price) }}<span class="unit">원/kg</span></p>
+                <p class="stat-sub">예상 범위 {{ fmt(cards.ahead.lower) }} ~ {{ fmt(cards.ahead.upper) }}</p>
               </template>
               <p v-else class="stat-sub">{{ forecastError || (cards ? '이 시장 예측이 없습니다' : '불러오는 중…') }}</p>
             </div>
@@ -414,10 +421,10 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
             </div>
           </div>
 
-          <!-- 가격 추이와 4주 예측 (REQ-PRD-001·002) -->
+          <!-- 가격 추이와 예측: 저장성 4주, 단기 품목 2주 (REQ-PRD-001·002·006) -->
           <div class="card">
             <div class="card-head">
-              <h2>가격 추이와 4주 예측</h2>
+              <h2>가격 추이와 {{ weeksAhead }}주 예측</h2>
               <MarketSelect
                 v-if="forecastMarkets.length"
                 :model-value="chartMarketId"
@@ -428,6 +435,9 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
             <p v-if="forecastError" class="error">{{ forecastError }}</p>
             <ForecastChart v-else-if="chartSeries" :series="chartSeries" />
             <LoadingSpinner v-else label="차트를 그리는 중…" />
+            <p v-if="weeksAhead < 4" class="hint">
+              이 품목은 오래 저장하기 어려워 이번 주와 다음 주만 예측합니다.
+            </p>
             <p class="hint">
               실제 평균가는 끝난 주의 확정 가격(전 등급)이고, 예측은 aT 정산 가격·달력·날씨로 학습한 모델 결과이며 참고용입니다.
               띠는 80% 예측 범위입니다.

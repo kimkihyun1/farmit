@@ -359,7 +359,7 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
       <div>
         <p class="onboarding-title">가입 없이 둘러보는 중입니다</p>
         <p class="muted">
-          가입하면 내 품목·내 지역 기준으로 보여 드리고, 운송비를 반영한 4주 판매 추천, 날씨·사건 알림, AI 상담을 쓸 수
+          가입하면 내 품목·내 지역 기준으로 보여 드리고, 운송비를 반영한 판매 추천(길게는 4주 앞까지), 날씨·사건 알림, AI 상담을 쓸 수
           있습니다. <RouterLink :to="{ name: 'landing' }">서비스 소개</RouterLink>
         </p>
       </div>
