@@ -1,0 +1,77 @@
+# 데이터 작업. GitHub Actions 탭에서 "데이터 작업" → Run workflow(브랜치 master)를 누르면 서버에서 돈다.
+#
+# 배포(deploy.yml)와 같은 서버 러너(self-hosted, farmit-deploy)가 서버 안에서 실행한다. 코드를 받거나 다시 빌드하지 않고,
+# 서버에 이미 있는 코드로 데이터만 계산한다. 배포와 겹치지 않게 같은 concurrency 그룹을 쓴다.
+#
+# 작업 종류
+#   주산지+과거사례: 품목별 주산지(item_producing_area)를 정산 원산지로 다시 계산한 뒤 과거 사례(past_case)를 다시 계산한다.
+#                   품목 하나에 aT 정산 API 약 380회(시장 32곳 × 12달). 하루 한도 10,000회를 매일 07시 정산 수집과 나눠 쓰므로
+#                   한 번에 15개 안쪽으로, 오후에 누른다. 12:05에는 airflow-scheduler가 재시작하므로 피한다.
+#   과거사례만:     past_case만 다시 계산한다 (몇십 초).
+# 두 작업 모두 기존 데이터를 품목별로 덮어쓰거나 한 트랜잭션에서 바꾸므로, 중간에 실패해도 이전 데이터는 남는다.
+
+name: 데이터 작업
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 작업 종류
+        type: choice
+        options: [주산지+과거사례, 과거사례만]
+        default: 주산지+과거사례
+      items:
+        description: 주산지를 계산할 품목 이름 (item.name, 띄어쓰기로 구분, 15개 안쪽). 과거사례만이면 쓰지 않는다
+        type: string
+        default: 감자 고구마 배추 무 양파 마늘 대파 풋고추 오이 토마토 딸기 배 포도 복숭아 감귤
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production                     # 배포와 같은 그룹. 배포 중이면 끝날 때까지 기다린다
+  cancel-in-progress: false
+
+env:
+  LC_ALL: C.UTF-8                       # 아래 품목 확인의 [[:alpha:]]가 한글을 글자로 보려면 UTF-8 로캘이어야 한다
+  # 배포와 같은 파일 조합. 같은 설정이어야 run·exec가 떠 있는 컨테이너를 다시 만들지 않는다
+  COMPOSE: >-
+    docker compose
+    -f infra/docker-compose.yml
+    -f infra/docker-compose.prod.yml
+    -f infra/docker-compose.https.yml
+    --profile airflow --profile auction --profile collect
+
+jobs:
+  data:
+    if: github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, farmit-deploy]
+    timeout-minutes: 90                 # 주산지는 품목당 정산 API 수백 회라 오래 걸린다
+    defaults:
+      run:
+        shell: bash
+        working-directory: /home/ubuntu/farmit
+    steps:
+      # 입력을 명령에 바로 넣지 않고 환경 변수로 넘긴 뒤, 글자·괄호·띄어쓰기만 허용한다 (명령 주입 방지)
+      - name: 품목 확인
+        if: inputs.job == '주산지+과거사례'
+        env:
+          ITEMS: ${{ inputs.items }}
+        run: |
+          if [[ ! "$ITEMS" =~ ^[[:alpha:]()\ ]+$ ]]; then echo "품목 이름은 글자·괄호·띄어쓰기만 쓸 수 있다: $ITEMS"; exit 1; fi
+          n=$(wc -w <<< "$ITEMS")
+          if (( n < 1 || n > 15 )); then echo "품목은 1~15개: ${n}개"; exit 1; fi
+          echo "품목 ${n}개: $ITEMS (정산 API 약 $((n * 380))회)"
+
+      # --no-deps: MySQL 등 떠 있는 서비스는 건드리지 않는다
+      - name: 주산지 계산
+        if: inputs.job == '주산지+과거사례'
+        env:
+          ITEMS: ${{ inputs.items }}
+        run: |
+          read -ra names <<< "$ITEMS"
+          $COMPOSE run --rm --no-deps collectors python -m weather.producing_area --items "${names[@]}"
+
+      # Spark는 airflow-scheduler 컨테이너 안에서 local 모드로 돈다 (docker-compose.yml airflow 주석)
+      - name: 과거 사례 다시 계산
+        run: $COMPOSE exec -T airflow-scheduler sh -c "cd /opt/farmit/spark && python -m past_case"

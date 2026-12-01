@@ -312,6 +312,12 @@ git checkout master               # GitHub에서 문제 PR을 Revert 해 master�
 - 자동 배포가 하지 않는 것은 그대로 손으로 한다: 마이그레이션 전 DB 백업, 서버 `.env` 수정, 바뀐 `streaming/flink/*.sql`의 작업 Cancel, `infra/cron/farmit` 다시 복사, 되돌리기.
 - 서버의 레포는 `origin`이 GitLab이어도 된다. 워크플로가 GitHub 주소를 직접 주고 받아 온다. 서버에서 손으로 `git pull` 할 때는 GitLab이 최신인지 먼저 본다 (아래 "저장소").
 
+**데이터 작업 (`.github/workflows/data-jobs.yml`):** Actions > **데이터 작업** > Run workflow(브랜치 `master`). 같은 러너가 서버에 있는 코드 그대로 데이터만 다시 계산한다 (코드를 받거나 빌드하지 않는다).
+
+- `주산지+과거사례`: 입력한 품목(띄어쓰기로 구분, 15개 안쪽)의 주산지를 정산 원산지로 다시 계산한 뒤(`weather.producing_area`), 과거 사례를 다시 계산한다(`past_case`). 품목 하나에 aT 정산 API 약 380회라, 07시 정산 수집과 겹치지 않게 오후에 누르고 12:05(airflow-scheduler 재시작)는 피한다.
+- `과거사례만`: `past_case`만 다시 계산한다 (몇십 초).
+- 주산지가 생긴 품목은 과거 사례(날씨 사건)와 주산지 기상특보·예찰 알림에도 함께 쓰인다.
+
 **러너 설치 (서버에서 처음 한 번):**
 
 1. GitHub **Settings > Actions > Runners > New self-hosted runner** (저장소 소유자만 보인다): Linux · x64를 고르면 내려받기·등록 명령이 토큰과 함께 나온다.
