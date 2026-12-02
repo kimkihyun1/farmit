@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1190 680" width="1190" height="680" role="img" aria-label="팜잇 아키텍처">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b5a45"/></marker>
+<style>
+text{font-family:Pretendard,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;text-anchor:middle}
+.t{font-size:14px;font-weight:700;fill:#3b2a14}
+.s{font-size:11.5px;fill:#7a6850}
+.lane{font-size:12px;font-weight:700;text-anchor:start}
+.cap{font-size:12.5px;font-weight:700;fill:#7a6850;text-anchor:start}
+.w{fill:#ffffff}
+</style></defs>
+<rect width="1190" height="680" rx="16" fill="#fdfaf3"/>
+<rect x="215" y="42" width="745" height="618" rx="14" fill="#ffffff" stroke="#d9c9ad" stroke-width="1.6"/>
+<text x="232" y="68" class="cap">서버 · AWS Lightsail 8GB · Docker Compose</text>
+<text x="20" y="68" class="cap">밖에서 들어오는 것</text>
+<text x="990" y="68" class="cap">밖으로 부르는 것</text>
+<rect x="228" y="85" width="555" height="160" rx="11" fill="#fdf1dc"/>
+<text x="242" y="105" class="lane" fill="#e09a2b">실시간 경로</text>
+<rect x="228" y="262" width="555" height="160" rx="11" fill="#edf5e9"/>
+<text x="242" y="282" class="lane" fill="#4f8f52">배치 경로</text>
+<rect x="228" y="440" width="555" height="205" rx="11" fill="#f4ece1"/>
+<text x="242" y="460" class="lane" fill="#96601f">서비스 경로</text>
+<rect x="250" y="112" width="160" height="52" rx="9" fill="#ffffff" stroke="#e09a2b" stroke-width="1.6"/>
+<text x="330.0" y="134.0" class="t">실시간 경매 수집기</text>
+<text x="330.0" y="152.0" class="s">3분마다</text>
+<rect x="250" y="176" width="160" height="52" rx="9" fill="#ffffff" stroke="#e09a2b" stroke-width="1.6"/>
+<text x="330.0" y="198.0" class="t">기상특보 수집기</text>
+<text x="330.0" y="216.0" class="s">10분마다</text>
+<rect x="430" y="144" width="160" height="52" rx="9" fill="#ffffff" stroke="#e09a2b" stroke-width="1.6"/>
+<text x="510.0" y="166.0" class="t">Kafka</text>
+<text x="510.0" y="184.0" class="s">낙찰·특보 토픽</text>
+<rect x="610" y="112" width="160" height="52" rx="9" fill="#ffffff" stroke="#e09a2b" stroke-width="1.6"/>
+<text x="690.0" y="134.0" class="t">Flink SQL</text>
+<text x="690.0" y="152.0" class="s">실시간 집계</text>
+<rect x="610" y="176" width="160" height="52" rx="9" fill="#ffffff" stroke="#e09a2b" stroke-width="1.6"/>
+<text x="690.0" y="198.0" class="t">알림 컨슈머</text>
+<text x="690.0" y="216.0" class="s">회원 알림 생성</text>
+<path d="M410,138 L420,138 L420,162 L430,162" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M410,202 L420,202 L420,178 L430,178" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M590,162 L600,162 L600,138 L610,138" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M590,178 L600,178 L600,202 L610,202" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="250" y="316" width="160" height="52" rx="9" fill="#ffffff" stroke="#4f8f52" stroke-width="1.6"/>
+<text x="330.0" y="338.0" class="t">Airflow</text>
+<text x="330.0" y="356.0" class="s">매일 수집 · 매주 예측</text>
+<rect x="430" y="289" width="160" height="52" rx="9" fill="#ffffff" stroke="#4f8f52" stroke-width="1.6"/>
+<text x="510.0" y="311.0" class="t">Spark</text>
+<text x="510.0" y="329.0" class="s">피처 · 사건 판정</text>
+<rect x="610" y="289" width="160" height="52" rx="9" fill="#ffffff" stroke="#4f8f52" stroke-width="1.6"/>
+<text x="690.0" y="311.0" class="t">가격 예측 모델</text>
+<text x="690.0" y="329.0" class="s">앙상블 · MLflow 기록</text>
+<rect x="430" y="353" width="160" height="52" rx="9" fill="#ffffff" stroke="#4f8f52" stroke-width="1.6"/>
+<text x="510.0" y="375.0" class="t">배치 수집기</text>
+<text x="510.0" y="393.0" class="s">정산·날씨·수입·예찰</text>
+<path d="M410,335 L420,335 L420,315 L430,315" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M410,349 L420,349 L420,379 L430,379" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M590,315 L610,315" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="250" y="507" width="160" height="52" rx="9" fill="#ffffff" stroke="#96601f" stroke-width="1.6"/>
+<text x="330.0" y="529.0" class="t">Nginx · HTTPS</text>
+<text x="330.0" y="547.0" class="s">Vue 3 화면 서빙</text>
+<rect x="430" y="507" width="160" height="52" rx="9" fill="#ffffff" stroke="#96601f" stroke-width="1.6"/>
+<text x="510.0" y="529.0" class="t">Django API</text>
+<text x="510.0" y="547.0" class="s">판매 추천 · AI 상담</text>
+<rect x="610" y="478" width="160" height="52" rx="9" fill="#ffffff" stroke="#96601f" stroke-width="1.6"/>
+<text x="690.0" y="500.0" class="t">Elasticsearch</text>
+<text x="690.0" y="518.0" class="s">nori + 벡터 검색</text>
+<rect x="610" y="548" width="160" height="52" rx="9" fill="#ffffff" stroke="#96601f" stroke-width="1.6"/>
+<text x="690.0" y="570.0" class="t">e5-small 임베딩</text>
+<text x="690.0" y="588.0" class="s">의미 검색</text>
+<path d="M410,533 L430,533" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M590,526 L600,526 L600,504 L610,504" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M590,540 L600,540 L600,574 L610,574" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M770,138 L792,138" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M770,202 L792,202" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M770,315 L792,315" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M590,379 L792,379" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M510,507 L510,466 L792,466" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M792,138 L792,466" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M792,275 L812,275" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M812,234 v82 a67.0,12 0 0 0 134,0 v-82" fill="#96601f"/>
+<ellipse cx="879.0" cy="234" rx="67.0" ry="12" fill="#b07a34"/>
+<text x="879.0" y="284" class="t w">MySQL</text>
+<text x="879.0" y="302" class="s" fill="#f4e6cf" style="fill:#f4e6cf">가격 · 예측 · 알림</text>
+<rect x="812" y="372" width="134" height="52" rx="9" fill="#ffffff" stroke="#96601f" stroke-width="1.6"/>
+<text x="879.0" y="394.0" class="t">Kibana</text>
+<text x="879.0" y="412.0" class="s">수집 상태 대시보드</text>
+<path d="M879,328 L879,372" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="20" y="127" width="170" height="86" rx="9" fill="#ffffff" stroke="#8a7a66" stroke-width="1.6" stroke-dasharray="5 4"/>
+<text x="105.0" y="166.0" class="t">공공데이터포털</text>
+<text x="105.0" y="184.0" class="s">aT 실시간 경매 · 기상특보</text>
+<rect x="20" y="299" width="170" height="86" rx="9" fill="#ffffff" stroke="#8a7a66" stroke-width="1.6" stroke-dasharray="5 4"/>
+<text x="105.0" y="338.0" class="t">공공데이터 · 농촌진흥청</text>
+<text x="105.0" y="356.0" class="s">정산·날씨·수입·NCPMS·농사로</text>
+<rect x="20" y="507" width="170" height="52" rx="9" fill="#ffffff" stroke="#8a7a66" stroke-width="1.6" stroke-dasharray="5 4"/>
+<text x="105.0" y="529.0" class="t">웹 브라우저</text>
+<text x="105.0" y="547.0" class="s">PC · 모바일</text>
+<path d="M190,138 L250,138" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M190,202 L250,202" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M190,342 L250,342" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M190,533 L250,533" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="990" y="478" width="180" height="52" rx="9" fill="#ffffff" stroke="#8a7a66" stroke-width="1.6" stroke-dasharray="5 4"/>
+<text x="1080.0" y="500.0" class="t">Claude Haiku 5.5</text>
+<text x="1080.0" y="518.0" class="s">Anthropic API</text>
+<rect x="990" y="548" width="180" height="52" rx="9" fill="#ffffff" stroke="#8a7a66" stroke-width="1.6" stroke-dasharray="5 4"/>
+<text x="1080.0" y="570.0" class="t">카카오모빌리티</text>
+<text x="1080.0" y="588.0" class="s">도로 거리 · 통행료</text>
+<path d="M510,559 L510,626 L975,626 L975,504" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M975,504 L990,504" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M975,574 L990,574" fill="none" stroke="#6b5a45" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#a)"/>
+</svg>
