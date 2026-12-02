@@ -2,7 +2,7 @@
 #
 # 서버(Lightsail)에 설치한 자체 러너(self-hosted, ubuntu 사용자)가 서버 안에서 아래 명령을 실행한다.
 # 러너가 GitHub로 나가는 연결만 쓰므로 SSH 키도, 22번 방화벽을 여는 일도 필요 없다.
-# 러너 설치와 쓰는 법: README "자동 배포 (GitHub Actions)"
+# 러너 설치와 쓰는 법: docs/DEVELOPMENT.md "자동 배포 (GitHub Actions)"
 
 name: 배포
 
@@ -18,7 +18,7 @@ concurrency:
 
 env:
   DEPLOY_URL: https://farmit.site       # 배포 점검에 쓰는 주소
-  # README "수정한 코드 반영"의 $DC 와 같다. 인증서를 받기 전(HTTP만)이면 https.yml을 뺀다
+  # docs/DEVELOPMENT.md "수정한 코드 반영"의 $DC 와 같다. 인증서를 받기 전(HTTP만)이면 https.yml을 뺀다
   DEPLOY_COMPOSE: >-
     docker compose
     -f infra/docker-compose.yml
@@ -37,7 +37,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        # 서버의 레포 위치 (README "처음 배포"의 clone 위치, infra/cron/farmit과 같다). 러너가 따로 받아 오지 않고 이 폴더를 갱신해 쓴다
+        # 서버의 레포 위치 (docs/DEVELOPMENT.md "처음 배포"의 clone 위치, infra/cron/farmit과 같다). 러너가 따로 받아 오지 않고 이 폴더를 갱신해 쓴다
         working-directory: /home/ubuntu/farmit
     steps:
       # 누른 시점의 master 커밋까지만 올린다 (그 사이 master에 더 합쳐졌어도 이 실행의 커밋이 반영된다)
@@ -74,6 +74,6 @@ jobs:
           done
           sleep 20                      # 방금 제출한 작업이 RUNNING이 될 때까지
 
-      # 실패 항목이 있으면 실행이 실패로 끝난다 (되돌리기는 README "수정한 코드 반영")
+      # 실패 항목이 있으면 실행이 실패로 끝난다 (되돌리기는 docs/DEVELOPMENT.md "수정한 코드 반영")
       - name: 배포 점검
         run: bash infra/scripts/deploy-check.sh "$DEPLOY_URL"

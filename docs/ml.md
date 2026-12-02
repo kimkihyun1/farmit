@@ -725,7 +725,7 @@ v3 구간은 4개 시장 **테스트** 잔차로 만들어 전국 시장에 쓸 
 
 | 순서 | 어디서 | 하는 일 |
 |---|---|---|
-| 1 | 서버 | 이 코드가 `master`에 배포된 뒤 DB 백업 (README "수정한 코드 반영") |
+| 1 | 서버 | 이 코드가 `master`에 배포된 뒤 DB 백업 (DEVELOPMENT.md "수정한 코드 반영") |
 | 2 | 서버 | **미리 적재.** 아직 켜지 않은 품목을 국산만으로 2018년부터 받는다. 받은 달마다 그 품목의 기존 행(매일 수집이 넣은 수입산 섞인 값)을 지우고 넣는다. 품목당 100~450건, 하루 한도(10,000건)에 닿으면 스스로 멈추고 다음 날 같은 명령에 `--start <멈춘 달>`로 잇는다 |
 | 3 | 서버 | **피처.** `FARMIT_FEATURE_ITEMS`로 그 품목만 `ml/data/weekly_<품목>.csv`를 만든다 (기존 예측 품목 파일은 건드리지 않는다) |
 | 4 | 서버 → PC | `weekly_<품목>.csv`를 PC의 `ml/data/`로 가져온다 (scp. 커밋하지 않는 폴더) |
@@ -735,7 +735,7 @@ v3 구간은 4개 시장 **테스트** 잔차로 만들어 전국 시장에 쓸 
 | 8 | 서버 | `/api/items?forecast=true`와 품목별 이번 주 예측 행 확인. 주간 예측 시간·메모리·DB 크기 기록 |
 
 ```bash
-# 서버 (README의 $DC). 2번: 품목을 몇 개씩 나눠서
+# 서버 (DEVELOPMENT.md의 $DC). 2번: 품목을 몇 개씩 나눠서
 $DC exec airflow-scheduler sh -c "cd /opt/farmit/collectors && python -m settle.at_settle --national --backfill --preload --replace --item 0602 --item 1201"
 # 3번
 $DC exec -e FARMIT_FEATURE_ITEMS=0602,1201 airflow-scheduler sh -c "cd /opt/farmit/spark && python -m features"
