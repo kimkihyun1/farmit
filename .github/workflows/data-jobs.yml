@@ -12,6 +12,10 @@
 #                   airflow-scheduler 재시작(infra/cron/farmit, UTC 12:05)과도 겹치지 않는다. 일요일 밤~월요일 새벽에 누르면
 #                   월요일 08시 주간 예측 전에 끝난다.
 #   과거사례만:     past_case만 다시 계산한다 (몇십 초).
+#   날씨과거+과거사례: 주산지 관측소 전체의 과거 날씨(ASOS 일자료, 2018-01-01~어제)를 받은 뒤 past_case를 다시 계산한다.
+#                   주산지를 새로 넣은 품목은 그 지역 관측소의 과거 날씨가 없어 폭염·호우·한파 사례가 0건이므로, 주산지 뒤에 한 번 누른다.
+#                   (매일 과거 적재 backfill_asos는 이미 끝난 것으로 Variable에 기록돼 새 관측소를 받지 않는다.)
+#                   기상청 ASOS는 aT와 한도가 따로(하루 10,000회)이고 관측소 하나 1년에 1회라 수백 회·몇 분이다. 낮에 눌러도 된다.
 # 실패했을 때: API 오류·한도 초과·없는 품목은 지우기 전에 멈추므로 기존 주산지가 남는다. 고른 시군구가 모두 좌표 파일에 없어도 남긴다.
 # 다만 정산은 받았는데 원산지 결과가 0건인 품목은 그 품목의 주산지가 비워진다(collectors/weather/producing_area.py가 옛 행을
 # 지운 뒤 새 행을 넣는다). past_case는 한 트랜잭션이라
@@ -25,7 +29,7 @@ on:
       job:
         description: 작업 종류
         type: choice
-        options: [주산지+과거사례, 과거사례만]
+        options: [주산지+과거사례, 날씨과거+과거사례, 과거사례만]
         default: 주산지+과거사례
       items:
         description: 주산지를 계산할 품목 이름 (item.name, 띄어쓰기로 구분, 15개 안쪽). 과거사례만이면 쓰지 않는다
@@ -79,6 +83,11 @@ jobs:
         run: |
           read -ra names <<< "$ITEMS"
           $COMPOSE run --rm --no-deps collectors python -m weather.producing_area --items "${names[@]}"
+
+      # 주산지 관측소(item_producing_area) 전부의 과거 날씨. 이미 있는 날짜는 UPSERT라 행이 늘지 않는다
+      - name: 과거 날씨 받기
+        if: inputs.job == '날씨과거+과거사례'
+        run: $COMPOSE run --rm --no-deps collectors python -m weather.asos --backfill
 
       # Spark는 airflow-scheduler 컨테이너 안에서 local 모드로 돈다 (docker-compose.yml airflow 주석)
       - name: 과거 사례 다시 계산

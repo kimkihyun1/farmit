@@ -65,14 +65,22 @@ if [ -n "$item" ] && [ -n "$market" ]; then
 else
     bad "품목·시장 목록을 읽지 못해 가격 API는 재지 못했다 (item, market 테이블에 값이 있는지 확인)"
 fi
+slow() { awk "BEGIN { exit !($1 > $SLOW) }"; }          # 소수 비교는 bash가 못 해서 awk로 한다
 for p in "${paths[@]}"; do
     read -r code secs < <(fetch "$p")
+    first=""
+    # 느리면 한 번 더 재서 두 번째 값으로 판정한다. backend가 막 다시 뜬 직후에는 첫 요청만 느려서
+    # (2026-12-01·12-02 배포에서 /api/prices/compare 5초대 → 다시 재면 0.1초) 멀쩡한 배포가 실패로 떴다
+    if [ "$code" = 200 ] && slow "$secs"; then
+        first=" (처음 ${secs}초, 다시 잼)"
+        read -r code secs < <(fetch "$p")
+    fi
     if [ "$code" != 200 ]; then
         bad "$p → 응답 코드 $code"
-    elif awk "BEGIN { exit !($secs > $SLOW) }"; then      # 소수 비교는 bash가 못 해서 awk로 한다
-        bad "$p → ${secs}초 (느림)"
+    elif slow "$secs"; then
+        bad "$p → ${secs}초 (느림)$first"
     else
-        ok "$p → ${secs}초"
+        ok "$p → ${secs}초$first"
     fi
 done
 
