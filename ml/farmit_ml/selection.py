@@ -31,9 +31,9 @@ log = logging.getLogger("farmit_ml.selection")
 BASELINES = ("B1_last", "B2_ma4")
 
 
-def hmean(d: pd.DataFrame, P: np.ndarray, hs=HORIZONS) -> float:
-    """hs(품목의 예측 범위, 기본 h1~h4) NMAE 평균. P는 항상 N×4이고 h의 열은 h-1이다."""
-    return float(np.mean([nmae(d[f"target_h{h}"], P[:, h - 1]) for h in hs]))
+def hmean(d: pd.DataFrame, P: np.ndarray) -> float:
+    """h1~h4 NMAE 평균."""
+    return float(np.mean([nmae(d[f"target_h{h}"], P[:, j]) for j, h in enumerate(HORIZONS)]))
 
 
 def base_matrix(d: pd.DataFrame, name: str) -> np.ndarray:
@@ -64,16 +64,15 @@ def oof_predict(b: Bundle, df: pd.DataFrame, years) -> tuple[pd.DataFrame, np.nd
         wide, _ = ensemble.predict(b, df, trn, val)
         preds.append(wide[[f"p{h}" for h in HORIZONS]].values)
         parts.append(val.assign(fold=y))
-        log.info("OOF %d: %d행 NMAE %.4f", y, len(val), hmean(val, preds[-1], b.horizons))
+        log.info("OOF %d: %d행 NMAE %.4f", y, len(val), hmean(val, preds[-1]))
     return pd.concat(parts, ignore_index=True), np.vstack(preds)
 
 
-def market_table(V: pd.DataFrame, P: np.ndarray, min_wins: int, hs=HORIZONS) -> pd.DataFrame:
-    """시장별 OOF: 연도별 NMAE 평균, 기준선(B1·B2 중 OOF 평균이 나은 쪽), 기준선을 이긴 연도 수, 노출 여부.
-    hs는 채점할 예측 범위다 (단기 품목은 h1~h2만 본다)."""
+def market_table(V: pd.DataFrame, P: np.ndarray, min_wins: int) -> pd.DataFrame:
+    """시장별 OOF: 연도별 NMAE 평균, 기준선(B1·B2 중 OOF 평균이 나은 쪽), 기준선을 이긴 연도 수, 노출 여부."""
     rows = []
     for mc, g in V.groupby("market_cd"):
-        yr = {y: (hmean(gy, P[gy.index.values], hs), {n: hmean(gy, base_matrix(gy, n), hs) for n in BASELINES})
+        yr = {y: (hmean(gy, P[gy.index.values]), {n: hmean(gy, base_matrix(gy, n)) for n in BASELINES})
               for y, gy in g.groupby("fold")}
         bname = min(BASELINES, key=lambda n: np.mean([v[1][n] for v in yr.values()]))
         m, base = np.mean([v[0] for v in yr.values()]), np.mean([v[1][bname] for v in yr.values()])
@@ -111,14 +110,13 @@ def test_table(b: Bundle, df: pd.DataFrame, mt: pd.DataFrame) -> tuple[pd.DataFr
     P = wide[[f"p{h}" for h in HORIZONS]].values
     te = te.reset_index(drop=True)
     bn = mt.set_index("market_cd")["base_name"]
-    hs = b.horizons
-    rows = [{"market_cd": mc, "test_nmae": hmean(g, P[g.index.values], hs),
-             "test_base": hmean(g, base_matrix(g, bn[mc]), hs)} for mc, g in te.groupby("market_cd")]
+    rows = [{"market_cd": mc, "test_nmae": hmean(g, P[g.index.values]),
+             "test_base": hmean(g, base_matrix(g, bn[mc]))} for mc, g in te.groupby("market_cd")]
     t = pd.DataFrame(rows)
     t["test_gain"] = 1 - t["test_nmae"] / t["test_base"]
-    b1, b2 = hmean(te, base_matrix(te, "B1_last"), hs), hmean(te, base_matrix(te, "B2_ma4"), hs)
-    overall = {"test_nmae": hmean(te, P, hs), "test_b1": b1, "test_b2": b2,
-               **{f"test_nmae_h{h}": nmae(te[f"target_h{h}"], P[:, h - 1]) for h in hs}}
+    b1, b2 = hmean(te, base_matrix(te, "B1_last")), hmean(te, base_matrix(te, "B2_ma4"))
+    overall = {"test_nmae": hmean(te, P), "test_b1": b1, "test_b2": b2,
+               **{f"test_nmae_h{h}": nmae(te[f"target_h{h}"], P[:, j]) for j, h in enumerate(HORIZONS)}}
     overall["test_gain"] = 1 - overall["test_nmae"] / min(b1, b2)
     return t, overall, pred_frame(te, P)
 
@@ -155,9 +153,9 @@ def main(argv=None):
 
     years = tuple(sel["oof_years"])
     V, P = oof_predict(b, df, years)
-    yr = {int(y): hmean(g, P[g.index.values], b.horizons) for y, g in V.groupby("fold")}
+    yr = {int(y): hmean(g, P[g.index.values]) for y, g in V.groupby("fold")}
     oof_mean = float(np.mean(list(yr.values())))
-    mt = market_table(V, P, sel["min_wins"], b.horizons)
+    mt = market_table(V, P, sel["min_wins"])
     serve = sorted(mt.loc[mt["serve"], "market_cd"])
     log.info("OOF %.4f %s | 노출 시장 %d/%d", oof_mean, {k: round(v, 4) for k, v in yr.items()}, len(serve), len(mt))
 
@@ -167,7 +165,7 @@ def main(argv=None):
     srv = res[res["serve"] == True]  # noqa: E712 (NaN은 False)
     summary = {
         "oof_nmae": oof_mean, **{f"oof_nmae_{y}": v for y, v in yr.items()}, **overall,
-        "n_horizons": len(b.horizons), "n_markets_data": len(pick), "n_train": len(train), "n_serve": len(serve),
+        "n_markets_data": len(pick), "n_train": len(train), "n_serve": len(serve),
         "serve_test_win_rate": float((srv["test_gain"] > 0).mean()),
         "serve_test_gain_median": float(srv["test_gain"].median()),
         "train_test_win_rate": float((res.loc[res["train"], "test_gain"] > 0).mean()),

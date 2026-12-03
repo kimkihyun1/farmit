@@ -63,8 +63,7 @@ class TransformTest(unittest.TestCase):
 
     def test_new_item_uses_class_names(self):
         self.assertEqual(new_item(row(gds_lclsf_nm="엽경채류")),
-                         {"at_code": "1011", "name": "깻잎", "category": "엽경채류", "is_hidden": False})
-        self.assertTrue(new_item(row(gds_mclsf_nm="기타"))["is_hidden"])   # '기타'는 품목 목록에서 숨긴다
+                         {"at_code": "1011", "name": "깻잎", "category": "엽경채류"})
         self.assertEqual(new_item(row())["category"], "")   # 대분류명이 없어도 등록은 한다
         long = new_item(row(gds_mclsf_nm="가" * 60, gds_lclsf_nm="나" * 30))
         self.assertEqual((len(long["name"]), len(long["category"])), (50, 20))   # 컬럼 길이에 맞춰 자른다

@@ -18,7 +18,7 @@ import { BRIEFING_EMPTY_TEXT, buildBriefing } from '@/utils/briefing'
 import { addDays, formatKstDateTime, mondayOf, todayKst } from '@/utils/dates'
 import { CASE_TYPES, alertTypeLabel, caseTypeLabel, formatPct, regionText } from '@/utils/alerts'
 import { CHAT_MAX_LENGTH, chatAskRoute } from '@/utils/chat'
-import { formatWon, priceChange, summarizeForecast, summarizeRealtime, summarizeMonthly } from '@/utils/dashboard'
+import { formatWon, summarizeForecast, summarizeRealtime, summarizeMonthly } from '@/utils/dashboard'
 import { summarizeWeeklyFarm, weeklyPeriodText } from '@/utils/farming'
 import { realtimeState, realtimeStatusText } from '@/utils/realtime'
 
@@ -203,7 +203,6 @@ const forecastSummary = computed(() => summarizeForecast(forecast.value?.data))
 
 // 오늘의 한 줄 브리핑 (K45). 시세는 기준 시장(market.is_reference, 가격 화면과 같은 규칙)의 주간 확정 평균가로 비교한다
 const refMarket = ref(null)
-const collectMarkets = ref([]) // 수집 대상 시장 목록 (오늘 경매가 카드가 내 시도의 시장을 고를 때도 쓴다)
 const weekly = ref(null)
 const weeklyLoading = ref(false)
 
@@ -214,7 +213,6 @@ async function loadWeekly() {
   try {
     if (!refMarket.value) {
       const markets = (await http.get('/markets')).data.data
-      collectMarkets.value = markets
       refMarket.value = markets.find((m) => m.is_reference) ?? markets[0] ?? null
     }
     if (refMarket.value) {
@@ -285,43 +283,13 @@ const todayLabel = new Intl.DateTimeFormat('ko-KR', {
   weekday: 'long',
 }).format(new Date())
 
-// 오늘 경매가 카드: 한 시장을 크게, 다음 3곳을 작은 칸으로. 나머지는 가격 화면에서 본다.
-// 크게 보여 줄 시장은 회원의 관심 시장(★) → 회원과 같은 시도의 시장 → 거래량 1위 (비회원은 거래량 1위)
-const realtime = computed(() =>
-  summarizeRealtime(realtimeRows.value, 4, {
-    interestMarketIds: (auth.user?.interest_markets ?? []).map((m) => m.market_id),
-    localMarketIds: auth.user?.sido
-      ? collectMarkets.value.filter((m) => m.sido === auth.user.sido).map((m) => m.market_id)
-      : [],
-  }),
-)
-const LEAD_REASON = { interest: '내 관심 시장', local: '내 지역 시장', volume: '거래량 1위' }
+// 오늘 경매가 카드: 거래량이 가장 많은 시장을 크게, 다음 3곳을 작은 칸으로. 나머지는 가격 화면에서 본다
+const realtime = computed(() => summarizeRealtime(realtimeRows.value))
 const leadRow = computed(() => realtime.value.rows[0] ?? null)
 const otherRows = computed(() => realtime.value.rows.slice(1))
-// 거래가 있는 시장 수 (카드에 보인 곳 + 못 넣은 곳). "N곳 모두 보기" 링크에 쓴다
-const tradedCount = computed(() => realtime.value.rows.length + realtime.value.hidden)
-// 경매 중인 시장이 하나라도 있을 때만 나머지 칸을 흐리게 한다 (오후에 모두 끝났으면 전부 흐려지지 않게)
-const anyActive = computed(() => realtime.value.rows.some((r) => realtimeState(r) === 'active'))
-const formatKg = (v) => `${Math.round(v ?? 0).toLocaleString('ko-KR')}kg`
 
 // 변화율 색. 오르면 빨강, 내리면 파랑 (국내 가격 표시 관례)
 const trendClass = (v) => (v == null || Number(v) === 0 ? '' : Number(v) > 0 ? 'up' : 'down')
-
-// 직전 거래일 확정가 대비 등락 문구. 견줄 값이 없으면 null
-function changeOf(row) {
-  const c = priceChange(row)
-  if (!c) return null
-  const diff = Math.round(c.diff)
-  const pct = `${c.pct > 0 ? '+' : ''}${c.pct.toFixed(1)}%`
-  const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : ''
-  return {
-    cls: trendClass(diff),
-    text: arrow ? `${arrow} ${Math.abs(diff).toLocaleString('ko-KR')}원 (${pct})` : '변동 없음',
-    short: arrow ? `${arrow} ${pct}` : '변동 없음',
-    date: `${Number(row.prev_trade_date.slice(5, 7))}/${Number(row.prev_trade_date.slice(8, 10))}`,
-  }
-}
-const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : null))
 </script>
 
 <template>
@@ -359,7 +327,7 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
       <div>
         <p class="onboarding-title">가입 없이 둘러보는 중입니다</p>
         <p class="muted">
-          가입하면 내 품목·내 지역 기준으로 보여 드리고, 운송비를 반영한 판매 추천(길게는 4주 앞까지), 날씨·사건 알림, AI 상담을 쓸 수
+          가입하면 내 품목·내 지역 기준으로 보여 드리고, 운송비를 반영한 4주 판매 추천, 날씨·사건 알림, AI 상담을 쓸 수
           있습니다. <RouterLink :to="{ name: 'landing' }">서비스 소개</RouterLink>
         </p>
       </div>
@@ -402,15 +370,9 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
       <!-- ① 관심 품목 오늘 경매가: 첫 시장을 크게, 나머지는 아래 작은 칸으로 -->
       <article class="card hero">
         <header class="card-head">
-          <div class="head-title">
-            <h2>오늘 경매가</h2>
-            <span v-if="leadRow && !realtimeLoading" class="head-meta">
-              확정 전<InfoTip term="confirmed" />
-              <template v-if="collectedAt"> · 마지막 수집 {{ formatKstDateTime(collectedAt) }}</template>
-            </span>
-          </div>
+          <h2>오늘 경매가</h2>
           <RouterLink v-if="item" :to="{ name: 'prices', query: { item_id: item.item_id } }" class="more">
-            {{ leadRow && realtime.hidden ? `거래 시장 ${tradedCount}곳 모두 보기 ›` : '가격 보기 ›' }}
+            가격 보기 ›
           </RouterLink>
         </header>
         <p v-if="!item" class="state muted">{{ noItemText }}</p>
@@ -427,39 +389,21 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
           <div class="lead">
             <p class="lead-label">
               {{ item.name }} · {{ leadRow.market_name }}
-              <span class="reason">{{ LEAD_REASON[realtime.leadReason] }}</span>
               <span class="status" :class="realtimeState(leadRow)">{{ realtimeStatusText(leadRow) }}</span>
             </p>
-            <p class="lead-price num">
-              {{ formatWon(leadRow.avg_price) }}<span class="unit">/kg</span>
-              <span v-if="leadChange" class="lead-change" :class="leadChange.cls">
-                {{ leadChange.text }}<span class="change-base">직전 거래일({{ leadChange.date }}) 확정가 대비</span>
-              </span>
-            </p>
-            <!-- 평균만으로는 알 수 없는 가격 폭과 거래 규모 -->
-            <p class="lead-detail">
-              <template v-if="leadRow.min_price != null && leadRow.max_price != null">
-                최저 {{ formatWon(leadRow.min_price) }} ~ 최고 {{ formatWon(leadRow.max_price) }} ·
-              </template>
-              {{ formatKg(leadRow.volume_kg) }} · {{ leadRow.trade_count }}건 거래
-            </p>
+            <p class="lead-price num">{{ formatWon(leadRow.avg_price) }}<span class="unit">/kg</span></p>
           </div>
           <ul v-if="otherRows.length" class="market-grid">
-            <li
-              v-for="r in otherRows"
-              :key="r.market_id"
-              :class="{ active: realtimeState(r) === 'active', dim: anyActive && realtimeState(r) !== 'active' }"
-            >
+            <li v-for="r in otherRows" :key="r.market_id">
               <span class="market">{{ r.market_name }}</span>
-              <span class="num price">
-                {{ formatWon(r.avg_price) }}
-                <span v-if="changeOf(r)" class="tile-change" :class="changeOf(r).cls">{{ changeOf(r).short }}</span>
-              </span>
+              <span class="num price">{{ formatWon(r.avg_price) }}</span>
               <span class="status" :class="realtimeState(r)">{{ realtimeStatusText(r) }}</span>
             </li>
           </ul>
           <p class="notice">
-            {{ realtime.hidden ? `거래량이 많은 시장 ${realtime.rows.length}곳의 평균가(원/kg)입니다.` : '시장별 평균가(원/kg)입니다.' }}
+            원/kg 평균, 아직 확정 전 값입니다.<InfoTip term="confirmed" />
+            <template v-if="realtime.hidden">거래량 상위 {{ realtime.rows.length }}곳만 보여 드립니다(그 밖 {{ realtime.hidden }}곳은 가격 보기).</template>
+            <template v-if="collectedAt">마지막 수집 {{ formatKstDateTime(collectedAt) }}</template>
           </p>
         </template>
       </article>
@@ -923,47 +867,6 @@ h2 {
   line-height: 1.2;
   color: var(--color-heading);
 }
-/* 대표 가격 옆 등락: 오르면 빨강·내리면 파랑 (.up/.down) */
-.lead-change {
-  margin-left: 12px;
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-.change-base {
-  margin-left: 6px;
-  font-size: 0.78rem;
-  font-weight: 400;
-  color: var(--color-text-muted);
-}
-.tile-change {
-  margin-left: 6px;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-/* 이 시장을 크게 보여 주는 이유 */
-.reason {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--color-background-soft);
-  font-size: 0.75rem;
-}
-.lead-detail {
-  margin-top: 4px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-.head-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-}
-.head-meta {
-  font-size: 0.78rem;
-  color: var(--color-text-muted);
-}
 .unit {
   margin-left: 4px;
   font-size: var(--font-size-md);
@@ -972,8 +875,7 @@ h2 {
 }
 .market-grid {
   display: grid;
-  /* auto-fit: 칸 수가 적어도 카드 폭을 꽉 채운다 */
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px;
   margin-top: 16px;
   padding: 0;
@@ -984,16 +886,8 @@ h2 {
   flex-direction: column;
   gap: 2px;
   padding: 10px 12px;
-  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--color-background-soft);
-}
-/* 경매 중인 시장은 테두리로 강조하고, 그동안 끝난 시장은 한 단계 흐리게 */
-.market-grid li.active {
-  border-color: var(--color-primary);
-}
-.market-grid li.dim {
-  opacity: 0.7;
 }
 .market-grid .price {
   text-align: left;
@@ -1016,7 +910,6 @@ h2 {
 /* 최근 1시간 안에 낙찰이 있으면(경매 중) 초록 점 */
 .status.active {
   color: var(--color-primary);
-  font-weight: 600;
 }
 .status.active::before {
   content: '';

@@ -38,9 +38,6 @@ class Item(models.Model):
     is_storable = models.BooleanField(default=False)
     # is_forecast: 가격 예측을 제공하는 품목인지 (저장성 품목만, docs/ml.md 7장. 지금은 사과·감자·고구마)
     is_forecast = models.BooleanField(default=False)
-    # is_hidden: 품목 목록·검색에서 숨길지 ('기타'처럼 이름만으로 무엇인지 알 수 없는 품목). 가격 수집·조회는 그대로 한다.
-    # 수집기가 SQL로 직접 INSERT하므로 DB에도 기본값을 둔다 (db_default)
-    is_hidden = models.BooleanField(default=False, db_default=False)
     # hs_code: 관세청 HS 코드 (수입량 알림용, 비어도 됨)
     hs_code = models.CharField(max_length=10, null=True, blank=True)
     # ncpms_crop_code: NCPMS 작물 코드 (비어도 됨)

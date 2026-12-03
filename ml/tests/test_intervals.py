@@ -51,11 +51,3 @@ def test_interval_uses_market_then_pooled(bundle):
     b = dataclasses.replace(bundle, interval_q=q)
     assert np.allclose(ensemble.interval(b, np.array(1000.0), 1, "250001"), (700, 1200))
     assert np.allclose(ensemble.interval(b, np.array(1000.0), 1, "330101"), (900, 1100))
-
-
-def test_short_item_makes_h1_h2_intervals_only():
-    """단기 품목은 h1~h2 구간만 만들고 커버리지도 그 범위만 센다 (K63)."""
-    d = _pred("m", 200, 0.3, 5)
-    q = quantiles(d, min_n=100, hs=(1, 2))
-    assert set(q[POOLED]) == {"1", "2"} and set(q["m"]) == {"1", "2"}
-    assert set(coverage(d, q, hs=(1, 2))["h"]) == {1, 2}

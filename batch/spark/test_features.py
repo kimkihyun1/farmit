@@ -8,7 +8,7 @@ import unittest
 from datetime import date, timedelta
 
 from common import session
-from features import batches, main_holidays_of, national_features, price_features, vs_national
+from features import main_holidays_of, national_features, price_features, vs_national
 from weekly_price import drop_outliers, national, weekly
 
 D = "trade_date date, item_id int, market_cd string, grade string, avg_price double, volume_kg double, amount double"
@@ -17,16 +17,6 @@ MON = date(2024, 7, 1)
 
 def row(day, market, grade, price, qty):
     return (day, 10, market, grade, float(price), float(qty), float(price) * qty)
-
-
-class BatchTest(unittest.TestCase):
-    def test_batches_keep_every_item_once(self):
-        # 품목을 묶음으로 나눠 읽어도 빠지거나 겹치는 품목이 없어야 한다 (27개 → 4개씩 7묶음, 마지막은 3개)
-        codes = [f"{i:04d}" for i in range(27)]
-        parts = batches(codes, 4)
-        self.assertEqual([len(p) for p in parts], [4, 4, 4, 4, 4, 4, 3])
-        self.assertEqual([c for p in parts for c in p], codes)
-        self.assertEqual(batches([], 4), [])
 
 
 class WeeklyTest(unittest.TestCase):

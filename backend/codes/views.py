@@ -46,12 +46,12 @@ def markets(request):
 @authentication_classes([])
 @permission_classes([])
 def items(request):
-    """품목 목록·검색 (REQ-SRC-001). q는 이름 일부, forecast=true면 가격 예측 제공 품목만. 숨김 품목(is_hidden)은 뺀다."""
+    """품목 목록·검색 (REQ-SRC-001). q는 이름 일부, forecast=true면 가격 예측 제공 품목만."""
     try:
         forecast = _bool_param(request, 'forecast')
     except ValueError:
         return _invalid('forecast')
-    qs = Item.objects.filter(is_hidden=False).order_by('item_id')
+    qs = Item.objects.order_by('item_id')
     q = request.query_params.get('q', '').strip()
     if q:
         qs = qs.filter(name__icontains=q)
