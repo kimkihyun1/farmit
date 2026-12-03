@@ -80,36 +80,3 @@ def test_exclusion_reasons_explain_each_market_not_served():
     assert set(r) == {"2", "3"}
     assert "79.9%" in r["2"] and "3일" in r["2"] and r["2"].startswith("나: 학습 제외")
     assert "4개 연도 중 2개" in r["3"] and "B2_ma4" in r["3"]
-
-
-def test_market_table_scores_item_horizons_only():
-    """h1~h2는 기준선을 이기고 h3~h4는 크게 지는 시장: 단기 품목(h1~h2)으로는 노출, 4주로는 제외 (K63)."""
-    rows, preds = [], []
-    for y in (2021, 2022, 2023, 2024):
-        for k in range(10):
-            rows.append({"market_cd": "m", "market_nm": "m", "fold": y, "price_kg": 1000.0, "price_ma4": 1000.0,
-                         **{f"target_h{h}": 1100.0 for h in HORIZONS}})
-            preds.append([1090.0, 1090.0, 2000.0, 2000.0])
-    V, P = pd.DataFrame(rows), np.array(preds)
-    assert market_table(V, P, min_wins=3, hs=(1, 2)).loc[0, "serve"]
-    assert not market_table(V, P, min_wins=3).loc[0, "serve"]
-
-
-def test_model_json_horizons_must_be_prefix(tmp_path):
-    """model.json horizons: [1, 2](단기)와 [1, 2, 3, 4](저장성)는 되고, 앞부분이 아닌 값은 막는다 (K63)."""
-    import json
-    import shutil
-
-    import pytest
-
-    d = tmp_path / "cfg"
-    shutil.copytree(CONFIG_ROOT / "0601", d)
-    model = json.loads((d / "model.json").read_text(encoding="utf-8"))
-    assert load_bundle(d).horizons == (1, 2, 3, 4)
-    for hs, ok in (([1, 2], True), ([2, 3], False), ([], False), ([1, 2, 3, 4, 5], False)):
-        (d / "model.json").write_text(json.dumps({**model, "horizons": hs}), encoding="utf-8")
-        if ok:
-            assert load_bundle(d).horizons == tuple(hs)
-        else:
-            with pytest.raises(ValueError):
-                load_bundle(d)

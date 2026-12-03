@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHAT_MAX_LENGTH, chatAskRoute, chatPrefillRoute } from '@/utils/chat'
-import { formatWon, priceChange, summarizeForecast, summarizeMonthly, summarizeRealtime, weatherDetails, weatherIcon } from '@/utils/dashboard'
+import { formatWon, summarizeForecast, summarizeMonthly, summarizeRealtime, weatherDetails, weatherIcon } from '@/utils/dashboard'
 import { formatKstClock } from '@/utils/dates'
 
 describe('이번 주 예측 카드', () => {
@@ -112,31 +112,7 @@ describe('오늘 경매가 카드', () => {
   })
 
   it('목록이 없으면 빈 요약', () => {
-    expect(summarizeRealtime(undefined)).toEqual({ rows: [], hidden: 0, leadReason: null })
-  })
-
-  it('크게 보여 줄 시장: 관심 시장 → 내 시도 시장 → 거래량 1위', () => {
-    const rows = [
-      { market_id: 'a', status: 'live', volume_kg: 500 },
-      { market_id: 'b', status: 'live', volume_kg: 300 },
-      { market_id: 'c', status: 'live', volume_kg: 100 },
-      { market_id: 'd', status: 'no_trade', volume_kg: 0 },
-    ]
-    const ids = (s) => s.rows.map((r) => r.market_id)
-    expect(summarizeRealtime(rows).leadReason).toBe('volume')
-    const local = summarizeRealtime(rows, 4, { localMarketIds: ['b', 'c'] })
-    expect([ids(local), local.leadReason]).toEqual([['b', 'a', 'c'], 'local']) // 여럿이면 거래량이 많은 곳
-    const interest = summarizeRealtime(rows, 4, { interestMarketIds: ['c'], localMarketIds: ['b'] })
-    expect([ids(interest), interest.leadReason]).toEqual([['c', 'a', 'b'], 'interest'])
-    // 관심 시장에 오늘 거래가 없으면 다음 기준으로
-    expect(summarizeRealtime(rows, 4, { interestMarketIds: ['d'] }).leadReason).toBe('volume')
-  })
-
-  it('직전 거래일 확정가 대비 차이와 변화율, 견줄 값이 없으면 null', () => {
-    expect(priceChange({ avg_price: 3300, prev_avg_price: 3000 })).toEqual({ diff: 300, pct: 10 })
-    expect(priceChange({ avg_price: 2700, prev_avg_price: 3000 }).pct).toBeCloseTo(-10)
-    expect(priceChange({ avg_price: 3300, prev_avg_price: null })).toBeNull()
-    expect(priceChange({ avg_price: null, prev_avg_price: 3000 })).toBeNull()
+    expect(summarizeRealtime(undefined)).toEqual({ rows: [], hidden: 0 })
   })
 
   it('가격은 반올림해 천 단위 쉼표, 없으면 -', () => {

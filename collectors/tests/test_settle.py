@@ -53,23 +53,6 @@ class AggUnitTest(unittest.TestCase):
         self.assertEqual(dict(a.skipped), {"item_없음": 1, "kg_아님": 1, "물량·금액_0이하": 2, "값_오류": 1})
         self.assertEqual(len(a.rows()), 2)   # 정상 1행 → 등급 + ALL
 
-    def test_forecast_item_keeps_domestic_only(self):
-        """예측 품목(domestic_only)은 수입산 행을 건너뛴다: 소분류에 '수입'이 있거나 산지가 국내 시도가 아니다 (K63)."""
-        rows = [{**row(qty="100", tot="1000000"), "plor_nm": "경상북도 영주시", "gds_sclsf_nm": "부사"},
-                {**row(qty="100", tot="1000000"), "plor_nm": "", "gds_sclsf_nm": "기타"},              # 산지가 비면 국산으로 본다
-                {**row(qty="100", tot="100000"), "plor_nm": "중국", "gds_sclsf_nm": "기타"},
-                {**row(qty="100", tot="100000"), "plor_nm": "수입산", "gds_sclsf_nm": "기타"},
-                {**row(qty="100", tot="100000"), "plor_nm": "전라남도 무안군", "gds_sclsf_nm": "양파(수입)"}]
-        a = at_settle.Agg("250001", {"0305": 5}, domestic_only={"0305"})
-        for r in rows:
-            a.add(r)
-        self.assertEqual(dict(a.skipped), {"수입산": 3})
-        self.assertEqual({r["grade"]: r["volume_kg"] for r in a.rows()}["ALL"], D("200.0"))
-
-        b = self.agg(rows)   # 예측 품목이 아니면 수입산도 합친다
-        self.assertEqual(dict(b.skipped), {})
-        self.assertEqual({r["grade"]: r["volume_kg"] for r in b.rows()}["ALL"], D("500.0"))
-
     def test_month_chunks(self):
         self.assertEqual(list(at_settle.month_chunks(date(2026, 11, 20), date(2027, 1, 3))), [
             (date(2026, 11, 20), date(2026, 11, 30)), (date(2026, 12, 1), date(2026, 12, 31)),
@@ -103,22 +86,6 @@ class MainTest(unittest.TestCase):
         c.assert_not_called()
         self.assertEqual(n.call_args_list, [mock.call(at_settle.BACKFILL_FROM, date(2026, 11, 13), only=None),
                                             mock.call(at_settle.BACKFILL_FROM, date(2026, 11, 13), only=["0501", "0502"])])
-
-    def test_preload_flag_needs_item(self):
-        """--preload는 --national --item과 함께만 쓴다 (전 품목을 실수로 2018년부터 받지 않게, K63)."""
-        with mock.patch.object(at_settle, "yesterday", return_value=date(2026, 12, 1)), \
-                mock.patch.object(at_settle, "collect_national") as n:
-            n.return_value.rows = n.return_value.api_calls = 0
-            n.return_value.skipped = {}
-            at_settle.main(["--national", "--backfill", "--preload", "--item", "0803"])
-            with self.assertRaises(SystemExit):
-                at_settle.main(["--national", "--backfill", "--preload"])
-            at_settle.main(["--national", "--start", "2026-11-25", "--replace", "--item", "0803"])
-            with self.assertRaises(SystemExit):
-                at_settle.main(["--national", "--replace"])
-        self.assertEqual(n.call_args_list, [
-            mock.call(at_settle.BACKFILL_FROM, date(2026, 12, 1), only=["0803"], preload=True),
-            mock.call(date(2026, 11, 25), date(2026, 12, 1), only=["0803"], replace=True)])
 
     def test_all_items_flag_uses_collect_all(self):
         with mock.patch.object(at_settle, "yesterday", return_value=date(2026, 11, 13)), \
@@ -288,37 +255,6 @@ class SettleDbTest(DbTestCase):
             with self.assertRaisesRegex(RuntimeError, "0302"):
                 at_settle.collect_national(date(2026, 10, 30), date(2026, 10, 30), conn=self.conn, only=["0302"])
         self.assertEqual([(p["cond[gds_lclsf_cd::EQ]"], p["cond[gds_mclsf_cd::EQ]"]) for p in sent], [("05", "01")])
-
-    def test_national_preload_item_not_yet_forecast(self):
-        """켜기 전 미리 적재(K63): 예측 품목이 아닌 품목도 --item으로 받고, 수입산은 빼고 저장한다. 품목 없이는 못 쓴다."""
-        resp = body([{**row(qty="100", tot="1000000"), "plor_nm": "충청남도 부여군"},
-                     {**row(qty="100", tot="100000"), "plor_nm": "중국"}])
-        with self.fake_get(lambda p: resp):
-            with self.assertRaisesRegex(RuntimeError, "is_forecast"):   # preload 없이는 지금처럼 막는다
-                at_settle.collect_national(date(2026, 10, 30), date(2026, 10, 30), conn=self.conn, only=["0305"])
-            with self.assertRaisesRegex(RuntimeError, "--item"):
-                at_settle.collect_national(date(2026, 10, 30), date(2026, 10, 30), conn=self.conn, preload=True)
-            run = at_settle.collect_national(date(2026, 10, 30), date(2026, 10, 30), conn=self.conn, only=["0305"],
-                                             preload=True)
-        self.assertEqual(self.sql("SELECT volume_kg FROM settle_price WHERE grade = 'ALL'"), ((D("100.0"),),))
-        self.assertEqual(dict(run.skipped), {"수입산": 1})
-
-    def test_national_replace_removes_rows_not_in_response(self):
-        """--replace(K63): 그 품목·기간의 기존 행을 지우고 넣는다. 수입산만 있던 행이 남지 않고, 다른 품목·기간 밖은 그대로다."""
-        self.sql("INSERT INTO item (item_id, at_code, name, category, is_storable, is_forecast) VALUES "
-                 "(10, '0601', '사과', '과일류', 1, 1)")
-        self.sql("INSERT INTO settle_price (trade_date, market_id, item_id, grade, avg_price, min_price, max_price, volume_kg) VALUES "
-                 "('2026-10-30', '250001', 5, '수입', 900, 900, 900, 50), "      # 이번 응답에 없는 등급 → 지워진다
-                 "('2026-09-30', '250001', 5, '특', 900, 900, 900, 50), "        # 기간 밖 → 그대로
-                 "('2026-10-30', '250001', 10, '특', 900, 900, 900, 50)")        # 다른 품목 → 그대로
-        with self.fake_get(lambda p: body([row()])):
-            with self.assertRaisesRegex(RuntimeError, "--item"):
-                at_settle.collect_national(date(2026, 10, 30), date(2026, 10, 30), conn=self.conn, replace=True)
-            run = at_settle.collect_national(date(2026, 10, 30), date(2026, 10, 30), conn=self.conn, only=["0305"],
-                                             preload=True, replace=True)
-        self.assertEqual(self.sql("SELECT CAST(trade_date AS CHAR), item_id, grade FROM settle_price ORDER BY trade_date, item_id, grade"),
-                         (("2026-09-30", 5, "특"), ("2026-10-30", 5, "ALL"), ("2026-10-30", 5, "특"), ("2026-10-30", 10, "특")))
-        self.assertEqual(run.skipped["기존_행_삭제"], 1)
 
     def test_national_without_forecast_item_fails(self):
         with self.assertRaisesRegex(RuntimeError, "is_forecast"):

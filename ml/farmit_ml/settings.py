@@ -21,8 +21,7 @@ MLFLOW_EXPERIMENT = os.environ.get("MLFLOW_EXPERIMENT", "apple-price")
 # 학습 스레드 수. XGBoost·LSTM은 스레드 수가 바뀌면 결과가 조금 달라진다 → 참고 저장소와 같은 8로 고정
 THREADS = int(os.environ.get("FARMIT_ML_THREADS", "8"))
 
-# 모든 품목 공통. 데이터셋 컬럼(target_h1~4)과 모델 출력(N×4)이 이 값에 묶여 있다.
-# 품목이 채점·저장하는 범위는 model.json의 horizons다 (Bundle.horizons): 저장성 품목 [1, 2, 3, 4], 단기 품목 [1, 2] (K63)
+# 모든 품목 공통. forecast 테이블 계약(h1~h4)과 데이터셋 컬럼(target_h1~4)이 이 값에 묶여 있다
 HORIZONS: tuple[int, ...] = (1, 2, 3, 4)
 SEED = 42
 
@@ -53,7 +52,6 @@ class Bundle:
     data_file: str         # 입력 데이터셋 파일 이름 (data/ 아래). 기본 weekly_<품목>.csv
     markets: dict          # 학습 시장 {market_cd: 이름}. 순서가 시장 더미·LSTM 임베딩 순서다
     serve_markets: list    # 예측을 내보내는(forecast 저장) 시장. markets의 부분집합
-    horizons: tuple        # 이 품목이 채점·구간·저장에 쓰는 예측 범위. HORIZONS의 앞부분 (1, 2, 3, 4) 또는 (1, 2)
     lstm_seeds: int
     target_mode: str
     tree_features: list[str]
@@ -118,16 +116,15 @@ def load_bundle(d: Path | str) -> Bundle:
     w = fin["weights"]
     if abs(sum(w.values()) - 1) > 1e-6:
         raise ValueError(f"final_choice.json 가중치 합이 1이 아니다: {sum(w.values())}")
-    hs = tuple(model["horizons"])
-    if not hs or hs != HORIZONS[:len(hs)] or model["seed"] != SEED:
-        raise ValueError(f"model.json horizons는 {HORIZONS}의 앞부분(예: [1, 2]), seed는 {SEED}이어야 한다")
+    if tuple(model["horizons"]) != HORIZONS or model["seed"] != SEED:
+        raise ValueError(f"model.json horizons·seed는 {HORIZONS}·{SEED}이어야 한다 (forecast 테이블 계약)")
     extra = sorted(set(mk["serve"]) - set(mk["train"]))
     if extra:
         raise ValueError(f"markets.json serve에 학습하지 않는 시장이 있다: {extra}")
     item = model["item_code"]
     return Bundle(
         version=model["version"], item_code=item, data_file=model.get("data_file", f"weekly_{item}.csv"),
-        markets=mk["train"], serve_markets=list(mk["serve"]), horizons=hs, lstm_seeds=model["lstm_seeds"],
+        markets=mk["train"], serve_markets=list(mk["serve"]), lstm_seeds=model["lstm_seeds"],
         target_mode=pre["target_mode"],
         tree_features=pre["tree"]["features"], tree_prep=pre["tree"]["prep"],
         lin_features=pre["linear"]["features"], lin_prep=pre["linear"]["prep"],

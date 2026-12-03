@@ -1,6 +1,5 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useThemeStore } from '@/stores/theme'
 import * as echarts from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -20,8 +19,7 @@ const props = defineProps({
 const el = ref(null)
 let chart = null
 let resizeObserver = null
-const theme = useThemeStore()
-watch(() => theme.mode, () => render()) // 라이트·다크를 바꾸면 색 변수를 다시 읽어 그린다
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
@@ -76,9 +74,11 @@ onMounted(() => {
   render()
   resizeObserver = new ResizeObserver(() => chart?.resize())
   resizeObserver.observe(el.value)
+  darkQuery.addEventListener('change', render)
 })
 
 onBeforeUnmount(() => {
+  darkQuery.removeEventListener('change', render)
   resizeObserver?.disconnect()
   chart?.dispose()
 })

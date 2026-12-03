@@ -1,6 +1,6 @@
 ﻿# frontend (Vue 3 + Vite)
 
-실행 방법은 `docs/DEVELOPMENT.md`를 따른다. compose 없이 내 PC에서만 띄울 때:
+실행 방법은 레포 루트 `README.md`를 따른다. compose 없이 내 PC에서만 띄울 때:
 
 ```bash
 npm ci

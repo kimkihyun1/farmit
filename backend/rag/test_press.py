@@ -145,8 +145,6 @@ class SearchApiTests(TestCase):
         Market.objects.create(market_id='1', name='천안농수산물도매시장', sido='충남', lat=36.8, lng=127.1, is_collect=True)
         res = self.client.get('/api/search?q=고추&type=item').json()
         self.assertEqual([d['name'] for d in res['data']], ['청양고추'])
-        Item.objects.create(item_id=2, at_code='0699', name='기타', category='과일', is_hidden=True)
-        self.assertEqual(self.client.get('/api/search?q=기타&type=item').json()['meta']['total'], 0)   # 숨김 품목은 뺀다
         res = self.client.get('/api/search?q=천안&type=market').json()
         self.assertEqual([d['name'] for d in res['data']], ['천안농수산물도매시장'])
 

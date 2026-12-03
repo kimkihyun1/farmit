@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from . import ensemble, store
-from .settings import OUTPUT_DIR, Bundle, config_dir, load_bundle
+from .settings import HORIZONS, OUTPUT_DIR, Bundle, config_dir, load_bundle
 
 TABLE = "forecast_backtest"
 KEY_COLS = ("item_id", "market_id", "target_week", "horizon")
@@ -35,7 +35,7 @@ def to_rows(pred: pd.DataFrame, b: Bundle, item_id: int, created: datetime) -> l
     for r in pred.itertuples(index=False):
         if r.market_cd not in b.serve_markets:
             continue
-        for h in b.horizons:
+        for h in HORIZONS:
             p = getattr(r, f"p{h}")
             if pd.isna(p):
                 continue

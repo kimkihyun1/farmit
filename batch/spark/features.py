@@ -21,13 +21,9 @@ from pyspark.sql import functions as F
 
 from common import read, session
 from weekly_price import build as weekly_price
-from weekly_price import targets
 
 OUT_DIR = Path(os.environ.get("FARMIT_ML_DATA_DIR", "/opt/farmit/ml/data"))   # compose가 ml/을 붙여 둔 곳의 data/
 H = (1, 2, 3, 4)
-# 한 번에 읽어 계산하는 품목 수. 품목을 모두 한꺼번에 읽으면 품목 수만큼 메모리가 늘어 드라이버 힙(1g)이 넘친다
-# (2026-12-01 예측 품목 27개, 정산 약 738만 행). 피처는 모두 품목 안에서만 계산하므로 나눠도 값이 같다
-BATCH = 4
 DAY_CAP = 400        # 명절까지 일수 상한 (실험 코드와 같음)
 OFFSET_CLIP = 35     # 타깃 주와 가장 가까운 명절의 일수 차이를 ±35일로 자름
 
@@ -132,9 +128,8 @@ def holiday_features(weeks: DataFrame, hol: DataFrame) -> DataFrame:
     return out
 
 
-def build(spark: SparkSession, codes=None) -> DataFrame:
-    """codes(aT 품목 코드 목록)를 주면 그 품목만 만든다. 없으면 대상 품목 전부 (weekly_price.targets)."""
-    wp = weekly_price(spark, codes).cache()
+def build(spark: SparkSession) -> DataFrame:
+    wp = weekly_price(spark).cache()
     df = price_features(wp).drop("nat_price", "nat_qty")
     df = df.join(national_features(wp), ["item_id", "week"], "left")
     df = vs_national(df)
@@ -156,26 +151,17 @@ def summary(pdf) -> None:
     print(na[na > 0].sort_values(ascending=False).to_string())
 
 
-def batches(codes: list, n: int) -> list:
-    """codes를 n개씩 묶는다. 마지막 묶음은 n개보다 적을 수 있다."""
-    return [codes[i:i + n] for i in range(0, len(codes), n)]
-
-
 def main():
     spark = session("features")
-    codes = sorted(r.item_code for r in targets(spark)[0].collect())
-    if not codes:
-        raise SystemExit("피처를 만들 품목이 없다 (item.is_forecast 또는 FARMIT_FEATURE_ITEMS)")
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for part in batches(codes, BATCH):
-        pdf = build(spark, part).toPandas()   # 묶음 하나는 수만 행이라 드라이버로 모아 품목마다 CSV 하나로 쓴다
-        spark.catalog.clearCache()            # 이 묶음의 캐시(정산 행·주간 집계)를 비우고 다음 묶음으로
-        for code, g in pdf.groupby("item_code"):
-            path = OUT_DIR / f"weekly_{code}.csv"
-            g.drop(columns=["item_id"]).to_csv(path, index=False, encoding="utf-8")
-            print(f"저장: {path}")
-            summary(g)
+    df = build(spark)
+    pdf = df.toPandas()   # 수천 행이라 드라이버로 모아 CSV 하나로 쓴다 (Spark 기본 저장은 part 파일 여러 개)
     spark.stop()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    for code, g in pdf.groupby("item_code"):
+        path = OUT_DIR / f"weekly_{code}.csv"
+        g.drop(columns=["item_id"]).to_csv(path, index=False, encoding="utf-8")
+        print(f"저장: {path}")
+        summary(g)
 
 
 if __name__ == "__main__":
