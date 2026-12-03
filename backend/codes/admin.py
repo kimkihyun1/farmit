@@ -35,9 +35,9 @@ class MarketAdmin(CodeAdmin):
 
 @admin.register(Item)
 class ItemAdmin(CodeAdmin):
-    list_display = ('item_id', 'at_code', 'name', 'category', 'is_storable', 'is_forecast', 'is_hidden')
+    list_display = ('item_id', 'at_code', 'name', 'category', 'is_storable', 'is_forecast')
     search_fields = ('at_code', 'name')
-    list_filter = ('category', 'is_storable', 'is_forecast', 'is_hidden')
+    list_filter = ('category', 'is_storable', 'is_forecast')
 
 
 @admin.register(WeatherStation)

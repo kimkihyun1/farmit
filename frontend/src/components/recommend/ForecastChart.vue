@@ -1,12 +1,11 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useThemeStore } from '@/stores/theme'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, MarkLineComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
-// 가격 추이와 예측: 저장성 4주, 단기 품목 2주 (SCR-005, REQ-PRD-001·002): 실제 주평균 선 + 예측 점선 + 80% 예측 범위 띠.
+// 가격 추이와 4주 예측 (SCR-005, REQ-PRD-001·002): 실제 주평균 선 + 예측 점선 + 80% 예측 범위 띠.
 // 계열 계산은 utils/recommend.js forecastSeries (테스트 있음). 여기서는 그리기만 한다.
 echarts.use([LineChart, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent, CanvasRenderer])
 
@@ -18,8 +17,7 @@ const props = defineProps({
 const el = ref(null)
 let chart = null
 let resizeObserver = null
-const theme = useThemeStore()
-watch(() => theme.mode, () => render()) // 라이트·다크를 바꾸면 색 변수를 다시 읽어 그린다
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 const won = (v) => (v == null ? '-' : `${Math.round(v).toLocaleString('ko-KR')}원`)
@@ -121,9 +119,11 @@ onMounted(() => {
   render()
   resizeObserver = new ResizeObserver(() => chart?.resize())
   resizeObserver.observe(el.value)
+  darkQuery.addEventListener('change', render)
 })
 
 onBeforeUnmount(() => {
+  darkQuery.removeEventListener('change', render)
   resizeObserver?.disconnect()
   chart?.dispose()
 })
@@ -132,7 +132,7 @@ watch(() => props.series, render)
 </script>
 
 <template>
-  <div ref="el" class="chart" role="img" aria-label="가격 추이와 예측 차트"></div>
+  <div ref="el" class="chart" role="img" aria-label="가격 추이와 4주 예측 차트"></div>
 </template>
 
 <style scoped>

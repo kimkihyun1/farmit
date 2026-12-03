@@ -3,7 +3,6 @@ import {
   bestPick,
   closedText,
   desiredWeekOptions,
-  forecastWeeks,
   forecastSeries,
   harvestPeriods,
   holidayNotices,
@@ -55,8 +54,6 @@ describe('시점 표시', () => {
       '2026-11-30',
       '2026-12-07',
     ])
-    // 단기 품목(2주 예측)은 이번 주·다음 주만 (K63)
-    expect(desiredWeekOptions('2026-11-18', 2).map((o) => o.label)).toEqual(['이번 주', '1주 후'])
   })
 
   it('대상 주는 월~일 범위로 보여 준다 (달이 바뀌어도)', () => {
@@ -155,17 +152,8 @@ describe('판매 판단 배치 (요약 카드·예측 차트·추천 한 줄)', 
     expect(c.lastWeek.price).toBe(3300)
     expect(c.lastWeek.changePct).toBeCloseTo(6.45, 1)
     expect(c.volume.changePct).toBeCloseTo(-25, 5)
-    expect(c.ahead).toMatchObject({ horizon: 3, targetWeek: '2026-11-30', price: 3450, lower: 3350, upper: 3550 })
-    expect(summaryCards([], [], '250001', '2026-11-16')).toEqual({ lastWeek: null, ahead: undefined, volume: null })
-  })
-
-  it('단기 품목(horizon 1~2): 예측 주 수는 2, 요약 카드는 가장 먼 1주 후 예측 (K63)', () => {
-    const short = forecasts.filter((r) => r.horizon <= 2)
-    expect(forecastWeeks(forecasts)).toBe(4)
-    expect(forecastWeeks(short)).toBe(2)
-    expect(forecastWeeks([])).toBe(0)
-    expect(summaryCards(weekly, short, '250001', '2026-11-16').ahead).toMatchObject({ horizon: 2, targetWeek: '2026-11-23' })
-    expect(forecastSeries(weekly, short, '250001', '2026-11-16').periods.slice(-2)).toEqual(['2026-11-16', '2026-11-23'])
+    expect(c.twoWeeks).toMatchObject({ targetWeek: '2026-11-30', price: 3450, lower: 3350, upper: 3550 })
+    expect(summaryCards([], [], '250001', '2026-11-16')).toEqual({ lastWeek: null, twoWeeks: undefined, volume: null })
   })
 
   it('추천 한 줄: 1위가 이번 주가 아니면 이번 주 최고안보다 더 남는 돈', () => {

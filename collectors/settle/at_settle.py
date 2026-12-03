@@ -19,9 +19,6 @@
     ... python -m settle.at_settle --national                       # 어제 하루
     ... python -m settle.at_settle --national --backfill            # 2018-01-02부터 (사과 651건)
     ... python -m settle.at_settle --national --backfill --item 0501 --item 0502   # 새로 켠 예측 품목만 (K28)
-    # 켜기 전에 미리 적재 (K63): 아직 is_forecast가 아닌 품목도 국산만으로 받는다. 예측이 준비된 뒤에 품목을 켠다
-    #   --replace: 받은 달마다 그 품목의 기존 행을 지우고 새로 넣는다. 매일 수집이 넣어 둔 수입산 섞인 행이 남지 않게 한다
-    ... python -m settle.at_settle --national --backfill --preload --replace --item 0803 --item 0804
 
 전 품목 전국 모드(--all-items, K32): 품목 조건 없이 전국 시장 범위로 하루씩 받는다 (하루 원본 약 3.5만 행 = 4건).
 전국 시장 "지금 팔면" 실수령액(REQ-REC-007)용이다. 수집 시장 5곳·예측 품목도 이 응답에 다 들어 있어서
@@ -29,9 +26,6 @@
 
     ... python -m settle.at_settle --all-items                      # 어제 하루
     ... python -m settle.at_settle --all-items --start 2026-09-21   # 최근 8주 (약 220건)
-
-예측 품목(item.is_forecast)은 세 모드 모두 국산만 저장한다 (K63, docs/ml.md 7.12). 수입산이 섞이면 예측하려는 가격이 달라지기 때문이다.
-예측 품목이 아닌 품목은 지금처럼 수입산도 합친다 (바나나·오렌지처럼 수입뿐인 품목의 시세가 사라지지 않게).
 """
 import argparse
 import json
@@ -51,9 +45,6 @@ PAGE = 10000
 BACKFILL_FROM = date(2018, 1, 2)  # 정산정보가 존재하는 첫 날
 ONE = D("0.1")
 OK_CODES = {"0", "00"}  # aT는 0, 다른 data.go.kr API는 00 (docs/data-sources.md 1절)
-# 산지(plor_nm) 첫 낱말이 이 이름으로 시작하면 국산. 그 밖(중국·뉴질랜드·수입산 등)은 수입으로 본다 (ml/experiments/screen.py와 같은 규칙)
-SIDO = ("서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남",
-        "경북", "경남", "제주", "충청", "전라", "경상")
 
 
 def yesterday():
@@ -92,24 +83,14 @@ def parse(text):
         raise datagokr.ApiError(f"totalCount가 숫자가 아님: {body.get('totalCount')}") from None
 
 
-def is_import(r):
-    """수입산 행인가: 소분류 이름에 '수입'이 있거나, 산지가 적혀 있는데 국내 시도가 아니다. 산지가 비어 있으면 국산으로 본다."""
-    if "수입" in (r.get("gds_sclsf_nm") or ""):
-        return True
-    origin = (r.get("plor_nm") or "").split()
-    return bool(origin) and not origin[0].startswith(SIDO)
-
-
 class Agg:
     """페이지마다 들어오는 원본 행을 (날짜, 시장, 품목, 등급)별 합계로 모은다. 원본 전체를 메모리에 두지 않는다.
 
     market_id를 주면 모든 행을 그 시장으로 본다 (시장 하나씩 받는 기본 모드).
     None이면 행의 whsl_mrkt_cd를 쓰고, markets(등록된 시장 코드)에 없는 시장은 건너뛴다 (전국 모드).
-    domestic_only(aT 코드 집합)에 든 품목은 수입산 행을 건너뛴다 (예측 품목, K63).
     """
 
-    def __init__(self, market_id, item_ids, start=None, end=None, markets=None, domestic_only=()):
-        self.domestic_only = domestic_only
+    def __init__(self, market_id, item_ids, start=None, end=None, markets=None):
         self.market_id = market_id
         self.markets = markets
         self.start, self.end = start, end   # 요청한 기간. 밖의 날짜가 오면 건너뛴다
@@ -122,13 +103,9 @@ class Agg:
         if self.markets is not None and market not in self.markets:
             self.skipped["시장_없음"] += 1   # settle_price.market_id가 FK라 등록되지 않은 시장은 저장할 수 없다
             return
-        code = f"{r.get('gds_lclsf_cd')}{r.get('gds_mclsf_cd')}"
-        item_id = self.item_ids.get(code)
+        item_id = self.item_ids.get(f"{r.get('gds_lclsf_cd')}{r.get('gds_mclsf_cd')}")
         if item_id is None:
             self.skipped["item_없음"] += 1
-            return
-        if code in self.domestic_only and is_import(r):
-            self.skipped["수입산"] += 1
             return
         if r.get("unit_nm") != "kg":   # 환산하지 않고 건너뛴다 (원본은 aT에 남아 있다)
             self.skipped["kg_아님"] += 1
@@ -181,21 +158,18 @@ def targets(conn):
     return markets, items
 
 
-def national_targets(conn, any_item=False):
-    """전국 모드: (등록된 전체 시장 코드 집합, 예측 품목 {at_code: item_id}). any_item이면 예측 품목이 아닌 품목도 넣는다."""
+def national_targets(conn):
+    """전국 모드: (등록된 전체 시장 코드 집합, 예측 품목 {at_code: item_id})."""
     with conn.cursor() as cur:
         cur.execute("SELECT market_id FROM market")
         markets = {r[0] for r in cur.fetchall()}
-        cur.execute("SELECT at_code, item_id FROM item" + ("" if any_item else " WHERE is_forecast = 1") + " ORDER BY at_code")
+        cur.execute("SELECT at_code, item_id FROM item WHERE is_forecast = 1 ORDER BY at_code")
         items = {r[0]: r[1] for r in cur.fetchall()}
     return markets, items
 
 
-def fetch_into(run, agg, cond, label, s, e, replace_item=None):
+def fetch_into(run, agg, cond, label, s, e):
     """cond 조건으로 s~e 정산을 모든 페이지 받아 agg에 넣고 저장한다.
-
-    replace_item(item_id)을 주면 그 품목의 s~e 기존 행을 지우고 넣는다 (한 트랜잭션. 다 받은 뒤에만 지운다).
-    UPSERT는 이번 응답에 없는 (날짜, 시장, 등급) 행을 그대로 두므로, 수입산만 있던 행을 없애려면 지워야 한다.
 
     API·HTTP 오류는 이 묶음만 건너뛰고(아무것도 쓰지 않음) partial로 남긴다. 한도에 닿으면 이어 받을 날짜를 알려 주고 멈춘다.
     """
@@ -219,19 +193,7 @@ def fetch_into(run, agg, cond, label, s, e, replace_item=None):
     except LimitReached as ex:
         raise LimitReached(f"{ex}. {label} {s}~{e}에서 멈춤 → 내일 --start {s}로 이어 받는다") from None
     run.skipped += agg.skipped
-    if replace_item is None:
-        run.rows += upsert(run.conn, "settle_price", agg.rows(), ["avg_price", "min_price", "max_price", "volume_kg"])
-        return
-    run.conn.begin()   # 연결은 autocommit이라 지우기와 넣기를 묶으려면 트랜잭션을 연다
-    try:
-        with run.conn.cursor() as cur:
-            cur.execute("DELETE FROM settle_price WHERE item_id = %s AND trade_date BETWEEN %s AND %s", (replace_item, s, e))
-            run.skipped["기존_행_삭제"] += cur.rowcount
-        run.rows += upsert(run.conn, "settle_price", agg.rows(), ["avg_price", "min_price", "max_price", "volume_kg"])
-        run.conn.commit()
-    except Exception:
-        run.conn.rollback()
-        raise
+    run.rows += upsert(run.conn, "settle_price", agg.rows(), ["avg_price", "min_price", "max_price", "volume_kg"])
 
 
 def collect(start, end, conn=None):
@@ -239,37 +201,29 @@ def collect(start, end, conn=None):
     @collect_run(SOURCE, daily_limit=DAILY_LIMIT)
     def run_(run):
         markets, item_ids = targets(run.conn)
-        fc = set(national_targets(run.conn)[1])   # 예측 품목은 국산만
         if not markets or not item_ids:
             raise RuntimeError("market(is_collect·is_reference)이나 item이 비어 있다 (초기 데이터를 먼저 넣어야 한다)")
         run.skipped = Counter()
         # 달이 바깥, 시장이 안쪽: 한도에 걸려 멈춰도 "그 달 앞"은 모든 시장이 끝나 있어 --start로 빈 구간 없이 이어 받는다
         for s, e in month_chunks(start, end):
             for m in markets:
-                fetch_into(run, Agg(m, item_ids, s, e, domestic_only=fc), {"cond[whsl_mrkt_cd::EQ]": m},   # 시장 조건이 없으면 0건이 온다
+                fetch_into(run, Agg(m, item_ids, s, e), {"cond[whsl_mrkt_cd::EQ]": m},   # 시장 조건이 없으면 0건이 온다
                            f"시장 {m}", s, e)
     return run_(end, conn=conn)
 
 
-def collect_national(start, end, conn=None, only=None, preload=False, replace=False):
+def collect_national(start, end, conn=None, only=None):
     """전국 모드: 예측 품목을 등록된 전국 시장으로 받아 저장한다. 달이 바깥, 품목이 안쪽 (이어 받기는 collect와 같다).
 
     only(aT 코드 목록)를 주면 예측 품목 중 그 품목만 받는다. 새로 켠 품목의 과거 적재에서 이미 받은 품목을 다시 받지 않으려는 것이다.
-    preload면 only 품목이 아직 예측 품목이 아니어도 받는다 (K63: 예측이 준비되기 전에 품목이 화면에 켜지지 않게 미리 적재).
-    이때도 국산만 저장한다. 품목을 켜기 전까지는 매일 수집(collect_all)이 그날 치를 수입산 포함으로 다시 쓰므로,
-    켠 뒤에 미리 적재한 날부터 --national --replace --item으로 한 번 더 받는다.
-    replace면 받은 달마다 그 품목의 기존 행을 지우고 넣는다 (fetch_into). only가 있어야 한다.
     """
     @collect_run(SOURCE, daily_limit=DAILY_LIMIT)
     def run_(run):
-        if (preload or replace) and not only:
-            raise RuntimeError("--preload·--replace는 --item으로 품목을 정해야 한다 (전 품목을 2018년부터 받거나 지우지 않게)")
-        markets, items = national_targets(run.conn, any_item=preload)
+        markets, items = national_targets(run.conn)
         if only:
             missing = set(only) - set(items)
             if missing:
-                raise RuntimeError(f"item 테이블에 없다: {sorted(missing)}" if preload else
-                                   f"예측 품목(item.is_forecast)이 아니다: {sorted(missing)} (켜기 전 적재는 --preload)")
+                raise RuntimeError(f"예측 품목(item.is_forecast)이 아니다: {sorted(missing)}")
             items = {c: i for c, i in items.items() if c in only}
         if not markets or not items:
             raise RuntimeError("market이나 예측 품목(item.is_forecast)이 비어 있다 (초기 데이터를 먼저 넣어야 한다)")
@@ -278,8 +232,7 @@ def collect_national(start, end, conn=None, only=None, preload=False, replace=Fa
             for code, item_id in items.items():
                 cond = {"cond[gds_lclsf_cd::EQ]": code[:2], "cond[gds_mclsf_cd::EQ]": code[2:],
                         "cond[whsl_mrkt_cd::GTE]": "100000", "cond[whsl_mrkt_cd::LTE]": "999999"}   # 전국 시장 범위
-                fetch_into(run, Agg(None, {code: item_id}, s, e, markets=markets, domestic_only={code}), cond,
-                           f"전국 품목 {code}", s, e, replace_item=item_id if replace else None)
+                fetch_into(run, Agg(None, {code: item_id}, s, e, markets=markets), cond, f"전국 품목 {code}", s, e)
     return run_(end, conn=conn)
 
 
@@ -290,7 +243,7 @@ def collect_all(start, end, conn=None):
     """
     @collect_run(SOURCE, daily_limit=DAILY_LIMIT)
     def run_(run):
-        markets, fc = national_targets(run.conn)
+        markets, _ = national_targets(run.conn)
         _, items = targets(run.conn)   # 전 품목 {at_code: item_id}
         if not markets or not items:
             raise RuntimeError("market이나 item이 비어 있다 (초기 데이터를 먼저 넣어야 한다)")
@@ -298,7 +251,7 @@ def collect_all(start, end, conn=None):
         cond = {"cond[whsl_mrkt_cd::GTE]": "100000", "cond[whsl_mrkt_cd::LTE]": "999999"}   # 시장 조건이 없으면 0건
         day = start
         while day <= end:
-            fetch_into(run, Agg(None, items, day, day, markets=markets, domestic_only=set(fc)), cond, "전국 전 품목", day, day)
+            fetch_into(run, Agg(None, items, day, day, markets=markets), cond, "전국 전 품목", day, day)
             day += timedelta(days=1)
     return run_(end, conn=conn)
 
@@ -312,20 +265,13 @@ def main(argv=None):
     mode.add_argument("--national", action="store_true", help="예측 품목만 전국 시장으로 받는다 (K31)")
     mode.add_argument("--all-items", action="store_true", help="전 품목을 전국 시장으로 하루씩 받는다 (K32)")
     p.add_argument("--item", action="append", help="--national에서 이 예측 품목(aT 코드)만 받는다. 여러 번 줄 수 있다")
-    p.add_argument("--preload", action="store_true",
-                   help="--national --item에서 아직 예측 품목이 아닌 품목도 국산만으로 받는다 (켜기 전 미리 적재, K63)")
-    p.add_argument("--replace", action="store_true",
-                   help="--national --item에서 받은 달마다 그 품목의 기존 settle_price 행을 지우고 새로 넣는다 (K63)")
     a = p.parse_args(argv)
     if a.item and not a.national:
         p.error("--item은 --national과 함께 쓴다")
-    if (a.preload or a.replace) and not a.item:
-        p.error("--preload·--replace는 --national --item과 함께 쓴다")
     end = a.end or yesterday()
     start = a.start or (BACKFILL_FROM if a.backfill else end)
     if a.national:
-        extra = {k: True for k in ("preload", "replace") if getattr(a, k)}
-        run = collect_national(start, end, only=a.item, **extra)
+        run = collect_national(start, end, only=a.item)
     else:
         run = (collect_all if a.all_items else collect)(start, end)
     print(f"{start}~{end}: {run.rows}행, API {run.api_calls}건, 건너뜀 {dict(run.skipped)}")

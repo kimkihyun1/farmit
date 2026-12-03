@@ -20,8 +20,6 @@ AUCTION_SOURCE = 'at_auction'
 # 한국 시간 이 시각 전까지는 경매 중(live)으로 본다. 대부분 11시쯤 끝나지만 안동 등은 13시 넘어서도 낙찰이 있어
 # 수집기가 17시까지 돈다 (12시부터는 30분마다. collectors/auction/transform.py is_collect_time)
 AUCTION_END_HOUR = 17
-# 당일 경매가와 견줄 직전 확정 가격을 이 일수 안에서 찾는다 (주말·휴장·정산 지연을 넘기고도 남게)
-PREV_SETTLE_DAYS = 14
 # 정산 수집기(collectors/settle)가 쓰는 collect_log.source 값
 SETTLE_SOURCE = 'at_settle'
 # 기간 제한 (api.md 2.3): 일 단위는 최대 1년, 주·월 단위는 최대 5년. 윤일에 걸리지 않게 일수가 아니라 연으로 센다
@@ -87,29 +85,15 @@ def realtime(request):
         item=item, trade_date=today, market__in=markets)}
     is_live = now_kst.hour < AUCTION_END_HOUR
 
-    # 시장별 직전 거래일의 확정 가격(전 등급). 날짜 오름차순으로 덮어써 가장 늦은 날이 남는다
-    prev = {}
-    for s in (SettlePrice.objects
-              .filter(item=item, grade='ALL', market__in=markets,
-                      trade_date__lt=today, trade_date__gte=today - timedelta(days=PREV_SETTLE_DAYS))
-              .order_by('trade_date')
-              .values('market_id', 'trade_date', 'avg_price')):
-        prev[s['market_id']] = s
-
     data = []
     for market in markets:
         row = rows.get(market.market_id)
-        before = prev.get(market.market_id)
-        prev_fields = {
-            'prev_trade_date': before['trade_date'].isoformat() if before else None,
-            'prev_avg_price': _price(before['avg_price']) if before else None,
-        }
         if row is None:
             data.append({
                 'market_id': market.market_id, 'market_name': market.name, 'trade_date': today.isoformat(),
                 'avg_price': None, 'min_price': None, 'max_price': None,
                 'volume_kg': 0.0, 'trade_count': 0, 'last_auction_at': None,
-                'status': 'no_trade', **prev_fields,
+                'status': 'no_trade',
             })
             continue
         data.append({
@@ -117,7 +101,7 @@ def realtime(request):
             'avg_price': _price(row.avg_price), 'min_price': _price(row.min_price),
             'max_price': _price(row.max_price), 'volume_kg': _price(row.volume_kg),
             'trade_count': row.trade_count, 'last_auction_at': _kst_iso(row.last_auction_at),
-            'status': 'live' if is_live else 'closed', **prev_fields,
+            'status': 'live' if is_live else 'closed',
         })
 
     return ok(data, {'collected_at': _kst_iso(last_log.finished_at), 'price_unit': '원/kg'})

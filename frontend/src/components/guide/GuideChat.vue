@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import mascotUrl from '@/assets/mascot.svg'
+import NavIcon from '@/components/layout/NavIcon.vue'
 import { GUIDE_GREETING, GUIDE_TOPICS } from '@/constants/guide'
 import { useAuthStore } from '@/stores/auth'
 
@@ -66,16 +66,13 @@ async function ask(topic) {
     <button
       type="button"
       class="fab"
-      :class="{ open }"
       :aria-label="open ? '서비스 안내 닫기' : '서비스 안내 열기'"
       :aria-expanded="open"
       aria-controls="guide-chat"
       @click="open = !open"
     >
       <span v-if="open" aria-hidden="true">✕</span>
-      <img v-else :src="mascotUrl" alt="" />
-      <!-- 마우스를 올리면 버튼 왼쪽에 뜨는 말풍선 (닫혀 있을 때만) -->
-      <span v-if="!open" class="tip" aria-hidden="true">팜잇 사용법 안내</span>
+      <NavIcon v-else name="chat" />
     </button>
   </div>
 </template>
@@ -91,63 +88,20 @@ async function ask(topic) {
   align-items: flex-end;
   gap: 12px;
 }
-.tip {
-  position: absolute;
-  /* 버튼의 왼쪽 위 대각선(45도). 뾰족한 오른쪽 아래 모서리가 꼬리 노릇을 하며 버튼을 가리킨다 */
-  right: calc(100% - 3px);
-  bottom: calc(100% - 3px);
-  padding: 8px 14px;
-  border-radius: 16px 16px 4px 16px;
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(90, 60, 20, 0.22);
-  /* 버튼 쪽 모서리에서 살짝 커지며 나타난다 */
-  transform-origin: bottom right;
-  transform: scale(0.85);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity 0.15s,
-    transform 0.15s;
-}
-/* 마우스가 있는 기기에서만 (터치 화면에서는 눌렀을 때 남아 보이지 않게) */
-@media (hover: hover) {
-  .fab:hover .tip,
-  .fab:focus-visible .tip {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
 .fab {
-  position: relative;
   display: grid;
   place-items: center;
   width: 56px;
   height: 56px;
-  border: 1px solid var(--color-border-hover);
+  border: 0;
   border-radius: 50%;
-  background: var(--color-background-soft);
+  background: var(--color-primary);
   color: var(--color-on-primary);
   font-size: var(--font-size-lg);
   box-shadow: 0 4px 14px rgba(90, 60, 20, 0.3);
   cursor: pointer;
 }
-.fab img {
-  height: 40px;
-  margin-top: -4px; /* 새싹만큼 위로 올려 얼굴이 원 가운데에 오게 */
-}
 .fab:hover {
-  background: var(--color-background-mute);
-}
-/* 열려 있을 때는 닫기(✕) 버튼: 강조색 바탕 */
-.fab.open {
-  border-color: transparent;
-  background: var(--color-primary);
-}
-.fab.open:hover {
   background: var(--color-primary-hover);
 }
 .fab:focus-visible,
