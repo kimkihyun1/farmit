@@ -68,3 +68,13 @@ def test_check_columns_follows_config(weekly, bundle):
         check_columns(weekly.drop(columns=[bundle.tree_features[1]]), bundle)
     with pytest.raises(ValueError, match="데이터에 없는 시장"):
         check_columns(weekly, dataclasses.replace(bundle, markets={**bundle.markets, "999999": "없는시장"}))
+
+
+def test_short_item_forecasts_h1_h2_only(weekly, bundle):
+    """단기 품목(horizons 1~2)은 serve 시장 × 2행만 낸다. h1·h2 값은 4주 설정일 때와 같다 (K63)."""
+    full = forecast.run(weekly, bundle)
+    short = forecast.run(weekly, dataclasses.replace(bundle, horizons=(1, 2)))
+    assert len(short) == len(bundle.serve_markets) * 2 and set(short["horizon"]) == {1, 2}
+    cols = ["market_cd", "horizon", "pred_price", "lower80", "upper80"]
+    pd.testing.assert_frame_equal(short[cols].reset_index(drop=True),
+                                  full.loc[full["horizon"] <= 2, cols].reset_index(drop=True))
