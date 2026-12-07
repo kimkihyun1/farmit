@@ -92,30 +92,7 @@
 
 ## 아키텍처
 
-```mermaid
-flowchart LR
-  U[웹 브라우저] --> N
-
-  subgraph 서버["서버 (AWS Lightsail 8GB · Docker Compose)"]
-    N[Nginx · HTTPS] --> F[Vue 3 화면]
-    N --> B[Django API]
-    B --> DB[(MySQL)]
-    B --> ES[(Elasticsearch<br/>nori + 벡터 검색)]
-    B --> EMB[e5-small 임베딩]
-    P1[실시간 경매 수집<br/>3분마다] --> K[[Kafka]]
-    P2[기상특보 수집<br/>10분마다] --> K
-    K --> FL[Flink SQL<br/>실시간 집계] --> DB
-    K --> AC[알림 컨슈머] --> DB
-    AF[Airflow<br/>매일 수집 · 매주 예측] --> SP[Spark<br/>피처·사건 판정] --> DB
-    AF --> ML[예측 모델<br/>MLflow 기록] --> DB
-    DB --> KB[Kibana<br/>수집 상태]
-  end
-
-  B --> LLM[Claude Haiku 5.5<br/>Anthropic API]
-  B --> KM[카카오모빌리티 길찾기]
-  AF --> OD[공공데이터포털<br/>aT·기상청·관세청·천문연]
-  AF --> RDA[농촌진흥청<br/>NCPMS·농사로]
-```
+<img src="docs/images/architecture.svg" alt="팜잇 아키텍처: 실시간 경로(수집기 → Kafka → Flink), 배치 경로(Airflow → Spark → 예측 모델), 서비스 경로(Nginx → Django → Elasticsearch)가 MySQL로 모인다" width="100%">
 
 - **실시간 경로**: 수집기 → Kafka → Flink SQL → MySQL. 수집 주기는 aT API 하루 한도(10,000건)에서 역산해 3분으로 정했습니다(하루 약 8,000건 사용). Kafka에서 MySQL까지 지연은 1~2초입니다.
 - **배치 경로**: Airflow가 매일 전날 정산·날씨를 받고, 남은 한도로 과거 적재를 이어 받습니다. 매주 월요일에는 데이터 점검 → Spark 피처 → 품목별 예측 → 지난 예측 채점 순으로 돕니다. 점검이 실패하면 예측하지 않습니다.
