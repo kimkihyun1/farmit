@@ -376,6 +376,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | `forecast` | - | `true`면 가격 예측 제공 품목만 |
 
 `forecast`가 `true`·`false`가 아니면 `400 INVALID_PARAMETER`. 일치하는 품목이 없으면 `200` + `data: []`.
+숨김 품목(`item.is_hidden`, 이름이 `기타`인 품목)은 목록에 나오지 않는다. `GET /api/search?type=item`도 같다.
 
 **200**
 ```json
@@ -498,7 +499,9 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
       "volume_kg": 1240.0,
       "trade_count": 37,
       "last_auction_at": "2026-11-02T08:42:00+09:00",
-      "status": "live"
+      "status": "live",
+      "prev_trade_date": "2026-10-31",
+      "prev_avg_price": 3310.0
     }
   ],
   "meta": { "collected_at": "2026-11-02T09:05:00+09:00", "price_unit": "원/kg" }
@@ -514,7 +517,8 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 - Flink가 채우는 `realtime_price`에서 읽는다 (K27). `trade_date`는 **정산일자**라 전날 오후 경매분도 포함한다 (`settle_price`와 같은 기준).
 - `live`/`closed` 경계는 17시: 대부분 11시쯤 끝나지만 안동·광주각화·진주 등은 13시 넘어서도 낙찰이 있어 수집기가 17시까지 돈다 (00~12시 3분마다, 12~17시 30분마다. 2026-11-19 12시 → 17시: 12시 이후 낙찰이 당일 가격에서 빠져서).
 - `live`는 "17시 전"이라는 뜻일 뿐, 그 시장의 경매가 진행 중인지는 알려 주지 않는다 (aT API에 경매 종료 신호가 없다). 화면은 `last_auction_at`으로 나눠 보여 준다: 최근 1시간 안이면 경매 중, 아니면 마지막 낙찰 시각만 (전날 저녁 낙찰이면 "어제 22:10 낙찰"). 가격 화면 표는 경매 중인 시장을 위로 올린다.
-- `market_id`가 없으면 수집 대상 시장(`market.is_collect`)을 모두 돌려주고, 거래가 없는 시장도 `status: "no_trade"`, 가격 `null`, `volume_kg: 0`, `trade_count: 0`으로 넣는다. 가락도 수집 대상이라 넣는다. 홈 카드는 이 중 거래가 있는 시장을 거래량 순으로 4곳만 보여 준다.
+- `market_id`가 없으면 수집 대상 시장(`market.is_collect`)을 모두 돌려주고, 거래가 없는 시장도 `status: "no_trade"`, 가격 `null`, `volume_kg: 0`, `trade_count: 0`으로 넣는다. 가락도 수집 대상이라 넣는다. 홈 카드는 이 중 거래가 있는 시장을 거래량 순으로 4곳만 보여 준다. 크게 보여 주는 시장은 회원의 관심 시장 → 회원과 같은 시도의 시장 → 거래량 1위 순으로 고른다 (화면에서 고름).
+- `prev_trade_date`·`prev_avg_price`: 그 시장의 직전 거래일과 그날 확정 가격(`settle_price`, 전 등급 `ALL`). 오늘보다 앞선 14일 안에서 가장 늦은 날이며, 없으면 둘 다 `null`. 화면이 "직전 거래일 대비 ▲120원 (+3.6%)"을 계산한다 (2026-11-27 추가). 오늘 값은 확정 전이라 등락은 참고용이다.
 - `meta.collected_at`: 오늘 정산일자로 끝난 마지막 수집 시각 (`collect_log`의 `at_auction`, 실패 제외).
 - 다음 날 정산이 들어오면 확정 가격은 `/api/prices/daily`에서 본다 (REQ-PRC-004). 이 API에는 "확정" 상태가 없다.
 
@@ -619,6 +623,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 - `is_stale`: 기준 주가 이번 주 월요일보다 이르면 `true` (이번 주 예측 작업이 아직 안 돎).
 - 품목의 예측은 있지만 요청한 `market_id`의 예측만 없으면(참고 시장 등) `200` + `data: []`.
 - `horizon` 1 = 이번 주, 4 = 3주 후. `target_week`는 그 주 월요일.
+- **품목마다 `horizon` 범위가 다르다 (K63, REQ-PRD-006).** 저장성 품목(`is_storable` true)은 1~4, 단기 품목은 **1~2만** 온다. 응답 모양은 같고 행 수만 다르다. 화면은 받은 행의 가장 큰 `horizon`으로 몇 주를 보여 줄지 정한다 (값을 코드에 적지 않는다).
 - `holiday_notice`: 대상 주가 명절(설날·추석)에서 21일 이내이면 주의 문구, 아니면 `null` (REQ-PRD-003).
 - 예측 대상이 아닌 품목(`is_forecast` false): `200`, `data: []`, `meta.forecast_available: false`, `meta.message`.
 
@@ -729,6 +734,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 }
 ```
 - `results`는 `net_won` 큰 순서. 같으면 시장 코드·`horizon` 순.
+- 단기 품목은 `results`가 시장 × 이번 주·다음 주(`horizon` 1~2)뿐이다 (K63). `desired_week`가 그 밖의 주면 `is_desired`가 true인 행이 없다.
 - `is_closed`: 그 시장의 휴장일(`market_closure`)이 대상 주(월~일)에 들어 있음 (REQ-REC-005). 순위에서 빼지 않고 표시만 한다.
 - `distance_km`: 내 정보에 위치(`lat`·`lng`)가 없으면 `null`, 운송비는 0, `meta.costs.transport_applied: false`.
 - `distance_type`: `road`(도로 거리) 또는 `straight`(직선거리, 길찾기를 쓰지 못했을 때). 거리가 없으면 `null`. `toll_won`: 통행료(원). 도로 거리가 아니면 `null`. `transport_won`에 이미 들어 있다.

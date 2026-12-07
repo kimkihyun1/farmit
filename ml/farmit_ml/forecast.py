@@ -22,7 +22,7 @@ import pandas as pd
 
 from . import ensemble
 from .data import as_of, check_columns, data_hash, load_data
-from .settings import HORIZONS, OUTPUT_DIR, Bundle, add_config_args, bundle_from_args
+from .settings import OUTPUT_DIR, Bundle, add_config_args, bundle_from_args
 
 log = logging.getLogger("farmit_ml.forecast")
 
@@ -52,7 +52,7 @@ def run(df: pd.DataFrame, b: Bundle, base_week=None, model_version: str | None =
     for (_, r), (_, w) in zip(now.iterrows(), wide.iterrows()):
         if r["market_cd"] not in b.serve_markets:
             continue
-        for h in HORIZONS:
+        for h in b.horizons:   # 단기 품목은 h1~h2만 내보낸다 (K63)
             p = float(w[f"p{h}"])
             lo, hi = ensemble.interval(b, np.array(p), h, r["market_cd"])
             near = bool(r[f"hol_in_target_h{h}"] == 1 or abs(r[f"hol_offset_h{h}"]) <= HOLIDAY_DAYS)
@@ -67,7 +67,7 @@ def run(df: pd.DataFrame, b: Bundle, base_week=None, model_version: str | None =
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="품목별 serve 시장 h1~h4 주간 가격 예측")
+    ap = argparse.ArgumentParser(description="품목별 serve 시장 주간 가격 예측 (저장성 h1~h4, 단기 h1~h2)")
     add_config_args(ap)
     ap.add_argument("--base-week", help="예측 기준 월요일 (YYYY-MM-DD). 없으면 데이터의 마지막 주")
     ap.add_argument("--out", help="결과 CSV 경로. 없으면 outputs/forecast_<품목>_<base_week>.csv")
