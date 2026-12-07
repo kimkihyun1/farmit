@@ -10,6 +10,7 @@ import os
 import unittest
 from datetime import date, timedelta
 from decimal import Decimal as D
+from pathlib import Path
 from unittest import mock
 
 from common import datagokr, db
@@ -285,6 +286,7 @@ class ProducingAreaUnitTest(unittest.TestCase):
         self.assertEqual(f("경기도 수원시권선구 고색동"), ("경기도", "수원시"))   # 구는 시로 묶는다
         self.assertEqual(f("전남광주통합특별시 무안군    "), ("전라남도", "무안군"))  # 통합 시도는 옛 표기로
         self.assertEqual(f("전남광주통합특별시 북구 운암동"), ("광주광역시", "북구"))
+        self.assertEqual(f("세종특별자치시 조치원읍 신흥리"), ("세종특별자치시", "세종시"))   # 세종은 시 하나로
         self.assertIsNone(f("미국"))
         self.assertIsNone(f("경상북도"))
 
@@ -309,11 +311,25 @@ def settle_body(rows):
                                     "body": {"totalCount": len(rows), "items": {"item": rows}}}})
 
 
-def stn_text(lines):
-    """기상청 API허브 지점정보 모양. 한 줄: 번호 경도 위도 … 예보구역 법정동코드 수계 주소"""
-    head = ["#START7777", "# STN LON LAT ..."]
-    return "\n".join(head + [f"  {n}  {lon:.8f}  {lat:.8f} 35100  1.0  1.0  1.0  1.0  1.0  {n} 이름 Name "
-                              f"11D20401 5182033035 ---- {addr}" for n, lon, lat, addr in lines] + ["#7777END"])
+class SigunguCoordsTest(unittest.TestCase):
+    """주산지 위치에 쓰는 시군구 좌표 파일(weather/sigungu_coords.json)이 읽히고, 원산지 이름 규칙(area())과 맞는다."""
+
+    def test_bundled_file(self):
+        locs = producing_area.sigungu_locations()
+        self.assertGreater(len(locs), 200)
+        for text in ("경상북도 영주시 풍기읍", "충청북도 충주시", "경기도 수원시권선구 권선동", "제주특별자치도 서귀포시",
+                     "세종특별자치시 조치원읍", "전남광주통합특별시 무안군", "전남광주통합특별시 북구", "전북특별자치도 익산시"):
+            self.assertIn(producing_area.area(text), locs, text)
+        lat, lng = locs[("경상북도", "영주시")]
+        self.assertTrue(33 < lat < 39 and 124 < lng < 132)
+
+    def test_same_as_backend_original(self):
+        # 이 파일은 backend/codes/fixtures/sigungu_coords.json의 사본이다. 레포에서 돌릴 때만 원본과 비교한다 (컨테이너에는 원본이 없다)
+        original = Path(__file__).resolve().parents[2] / "backend" / "codes" / "fixtures" / "sigungu_coords.json"
+        if not original.exists():
+            self.skipTest("원본(backend/codes/fixtures)이 없는 환경")
+        self.assertEqual(producing_area.SIGUNGU_COORDS.read_bytes(), original.read_bytes(),
+                         "원본을 다시 만들었으면 collectors/weather/에도 복사한다")
 
 
 class ProducingAreaDbTest(DbTestCase):
@@ -323,21 +339,20 @@ class ProducingAreaDbTest(DbTestCase):
 
     def setUp(self):
         super().setUp()
-        env = mock.patch.dict(os.environ, {"KMA_APIHUB_KEY": "TESTKEY"})
-        env.start()
-        self.addCleanup(env.stop)
+        # 시군구 좌표는 파일 대신 영주·충주 두 곳만 준다 (청송군은 없음 → 위치를 모르는 경우)
+        locs = mock.patch.object(producing_area, "sigungu_locations",
+                                 return_value={("경상북도", "영주시"): (36.80, 128.62), ("충청북도", "충주시"): (36.97, 127.93)})
+        locs.start()
+        self.addCleanup(locs.stop)
         self.sql("INSERT INTO market (market_id, name, sido, lat, lng, is_collect, is_reference) "
                  "VALUES ('110001', '서울가락', '서울', 37.5, 127.1, 0, 1)")
         self.sql("INSERT INTO item (item_id, name, at_code, category, is_storable, is_forecast) "
                  "VALUES (10, '사과', '0601', '과일', 1, 1)")
         self.sql("INSERT INTO weather_station (station_id, name, sido, lat, lng) VALUES "
                  "(136, '안동', '경상북도', 36.57, 128.71), (131, '청주', '충청북도', 36.64, 127.44)")
-        self.stn = stn_text([(273, 128.62, 36.80, "경상북도 영주시 풍기읍"), (999, 127.93, 36.97, "충청북도 충주시 안림동")])
 
     def run_with(self, settle_rows):
-        def respond(params):
-            return self.stn if "inf" in params else settle_body(settle_rows)
-        with self.fake_get(respond):
+        with self.fake_get(lambda params: settle_body(settle_rows)):
             return producing_area.collect(["사과"], conn=self.conn)
 
     def test_run_twice_and_drop(self):
@@ -354,9 +369,12 @@ class ProducingAreaDbTest(DbTestCase):
         self.assertEqual(self.sql("SELECT sigungu FROM item_producing_area"), (("영주시",),))
         self.assertEqual({r[0] for r in self.sql("SELECT status FROM collect_log")}, {"success"})
 
-    def test_area_without_station_is_partial(self):
+    def test_area_without_coords_keeps_old(self):
+        # 영주는 이미 주산지다. 이번 결과가 좌표 파일에 없는 청송군뿐이면 기존 주산지를 지우지 않고 partial로 남긴다
+        self.run_with([{"unit_nm": "kg", "unit_tot_qty": "100", "plor_nm": "경상북도 영주시"}])
         self.run_with([{"unit_nm": "kg", "unit_tot_qty": "100", "plor_nm": "경상북도 청송군"}])
-        (status, msg), = self.sql("SELECT status, error_msg FROM collect_log")
+        self.assertEqual(self.sql("SELECT sigungu FROM item_producing_area"), (("영주시",),))
+        (status, msg), = self.sql("SELECT status, error_msg FROM collect_log ORDER BY id DESC LIMIT 1")
         self.assertEqual(status, "partial")
         self.assertIn("청송군", msg)
 

@@ -78,7 +78,7 @@ def search(request):
         data = [{'title': h['title'], 'summary': h['summary'], 'published_date': h['published_date'],
                  'source': h['source'], 'url': h['url']} for h in hits]
     elif kind == 'item':
-        qs = Item.objects.filter(name__icontains=q).order_by('item_id')
+        qs = Item.objects.filter(name__icontains=q, is_hidden=False).order_by('item_id')
         total, data = qs.count(), [{'item_id': i.item_id, 'name': i.name, 'category': i.category}
                                    for i in qs[offset:offset + size]]
     else:

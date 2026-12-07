@@ -1,0 +1,94 @@
+# 데이터 작업. GitHub Actions 탭에서 "데이터 작업" → Run workflow(브랜치 master)를 누르면 서버에서 돈다.
+#
+# 배포(deploy.yml)와 같은 서버 러너(self-hosted, farmit-deploy)가 서버 안에서 실행한다. 코드를 받거나 다시 빌드하지 않고,
+# 서버에 이미 있는 코드로 데이터만 계산한다. 배포와 겹치지 않게 같은 concurrency 그룹을 쓴다.
+#
+# 작업 종류
+#   주산지+과거사례: 품목별 주산지(item_producing_area)를 정산 원산지로 다시 계산한 뒤 과거 사례(past_case)를 다시 계산한다.
+#                   품목 하나에 aT 정산 API 약 420회 이상(시장 32곳 × 최근 1년 13개 달 구간, 페이지가 많으면 더). 15개면 6,000회 넘게,
+#                   1시간 반~2시간 걸릴 수 있다. aT 하루 한도 10,000회는 한국 시간 자정에 초기화되고, 매일 07시 정산 수집 뒤
+#                   과거 적재(collect_daily의 backfill_at_settle)가 남은 한도를 다 쓴다. 그래서 낮에 누르면 HTTP 429로 멈춘다(12/1 확인).
+#                   누르는 시각(한국 시간): 00:05~05시 사이 (한도 초기화 뒤, 07시 수집 전에 끝나게). 이 시간대는 21:05
+#                   airflow-scheduler 재시작(infra/cron/farmit, UTC 12:05)과도 겹치지 않는다. 일요일 밤~월요일 새벽에 누르면
+#                   월요일 08시 주간 예측 전에 끝난다.
+#   과거사례만:     past_case만 다시 계산한다 (몇십 초).
+#   날씨과거+과거사례: 주산지 관측소 전체의 과거 날씨(ASOS 일자료, 2018-01-01~어제)를 받은 뒤 past_case를 다시 계산한다.
+#                   주산지를 새로 넣은 품목은 그 지역 관측소의 과거 날씨가 없어 폭염·호우·한파 사례가 0건이므로, 주산지 뒤에 한 번 누른다.
+#                   (매일 과거 적재 backfill_asos는 이미 끝난 것으로 Variable에 기록돼 새 관측소를 받지 않는다.)
+#                   기상청 ASOS는 aT와 한도가 따로(하루 10,000회)이고 관측소 하나 1년에 1회라 수백 회·몇 분이다. 낮에 눌러도 된다.
+# 실패했을 때: API 오류·한도 초과·없는 품목은 지우기 전에 멈추므로 기존 주산지가 남는다. 고른 시군구가 모두 좌표 파일에 없어도 남긴다.
+# 다만 정산은 받았는데 원산지 결과가 0건인 품목은 그 품목의 주산지가 비워진다(collectors/weather/producing_area.py가 옛 행을
+# 지운 뒤 새 행을 넣는다). past_case는 한 트랜잭션이라
+# 실패하면 이전 사례가 그대로 남는다.
+
+name: 데이터 작업
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 작업 종류
+        type: choice
+        options: [주산지+과거사례, 날씨과거+과거사례, 과거사례만]
+        default: 주산지+과거사례
+      items:
+        description: 주산지를 계산할 품목 이름 (item.name, 띄어쓰기로 구분, 15개 안쪽). 과거사례만이면 쓰지 않는다
+        type: string
+        default: 감자 고구마 배추 무 양파 마늘 대파 풋고추 오이 토마토 딸기 배 포도 복숭아 감귤
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production                     # 배포와 같은 그룹. 배포 중이면 끝날 때까지 기다린다.
+                                        # 그룹에는 대기 실행이 하나만 남으므로, 데이터 작업 중 배포가 기다리는데 데이터 작업을 또 누르면 기다리던 배포가 취소된다
+  cancel-in-progress: false
+
+env:
+  LC_ALL: C.UTF-8                       # 아래 품목 확인의 [[:alpha:]]가 한글을 글자로 보려면 UTF-8 로캘이어야 한다
+  # 배포와 같은 파일 조합 (같은 프로젝트·네트워크를 찾는다). 떠 있는 컨테이너를 다시 만들지 않는 것은 아래 run --no-deps와 exec 덕분이다
+  COMPOSE: >-
+    docker compose
+    -f infra/docker-compose.yml
+    -f infra/docker-compose.prod.yml
+    -f infra/docker-compose.https.yml
+    --profile airflow --profile auction --profile collect
+
+jobs:
+  data:
+    if: github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, farmit-deploy]
+    timeout-minutes: 180                # 주산지는 품목당 정산 API 420회 이상이라 15개면 2시간 가까이 걸릴 수 있다
+    defaults:
+      run:
+        shell: bash
+        working-directory: /home/ubuntu/farmit
+    steps:
+      # 입력을 명령에 바로 넣지 않고 환경 변수로 넘긴 뒤, 글자·괄호·띄어쓰기만 허용한다 (명령 주입 방지)
+      - name: 품목 확인
+        if: inputs.job == '주산지+과거사례'
+        env:
+          ITEMS: ${{ inputs.items }}
+        run: |
+          if [[ ! "$ITEMS" =~ ^[[:alpha:]()\ ]+$ ]]; then echo "품목 이름은 글자·괄호·띄어쓰기만 쓸 수 있다: $ITEMS"; exit 1; fi
+          n=$(wc -w <<< "$ITEMS")
+          if (( n < 1 || n > 15 )); then echo "품목은 1~15개: ${n}개"; exit 1; fi
+          echo "품목 ${n}개: $ITEMS (정산 API 약 $((n * 420))회 이상)"
+
+      # --no-deps: MySQL 등 떠 있는 서비스는 건드리지 않는다
+      - name: 주산지 계산
+        if: inputs.job == '주산지+과거사례'
+        env:
+          ITEMS: ${{ inputs.items }}
+        run: |
+          read -ra names <<< "$ITEMS"
+          $COMPOSE run --rm --no-deps collectors python -m weather.producing_area --items "${names[@]}"
+
+      # 주산지 관측소(item_producing_area) 전부의 과거 날씨. 이미 있는 날짜는 UPSERT라 행이 늘지 않는다
+      - name: 과거 날씨 받기
+        if: inputs.job == '날씨과거+과거사례'
+        run: $COMPOSE run --rm --no-deps collectors python -m weather.asos --backfill
+
+      # Spark는 airflow-scheduler 컨테이너 안에서 local 모드로 돈다 (docker-compose.yml airflow 주석)
+      - name: 과거 사례 다시 계산
+        run: $COMPOSE exec -T airflow-scheduler sh -c "cd /opt/farmit/spark && python -m past_case"

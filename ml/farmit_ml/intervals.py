@@ -32,11 +32,12 @@ def _q(r: pd.Series, level: float) -> list[float]:
     return [round(float(min(lo, 0.0)), 5), round(float(max(hi, 0.0)), 5)]
 
 
-def quantiles(oof: pd.DataFrame, level: float = 0.8, min_n: int = 100) -> dict:
-    """{시장 또는 "*": {h: [q_lo, q_hi]}}. 잔차가 min_n개 미만인 시장 × h는 넣지 않는다 (→ "*" 사용)."""
-    out = {POOLED: {str(h): _q(rel_resid(oof, h), level) for h in HORIZONS}}
+def quantiles(oof: pd.DataFrame, level: float = 0.8, min_n: int = 100, hs=HORIZONS) -> dict:
+    """{시장 또는 "*": {h: [q_lo, q_hi]}}. 잔차가 min_n개 미만인 시장 × h는 넣지 않는다 (→ "*" 사용).
+    hs는 품목의 예측 범위다 (단기 품목은 h1~h2만 만든다)."""
+    out = {POOLED: {str(h): _q(rel_resid(oof, h), level) for h in hs}}
     for mc, g in oof.groupby("market_cd"):
-        qs = {str(h): _q(r, level) for h in HORIZONS if len(r := rel_resid(g, h)) >= min_n}
+        qs = {str(h): _q(r, level) for h in hs if len(r := rel_resid(g, h)) >= min_n}
         if qs:
             out[str(mc)] = qs
     return out
@@ -47,11 +48,11 @@ def bounds(q: dict, market: str, h: int) -> tuple[float, float]:
     return lo, hi
 
 
-def coverage(pred: pd.DataFrame, q: dict) -> pd.DataFrame:
+def coverage(pred: pd.DataFrame, q: dict, hs=HORIZONS) -> pd.DataFrame:
     """시장 × h별로 실제값이 구간 안에 든 비율과 구간 폭(상한−하한)/예측."""
     rows = []
     for mc, g in pred.groupby("market_cd"):
-        for h in HORIZONS:
+        for h in hs:
             d = g[g[f"target_h{h}"].notna()]
             lo, hi = bounds(q, str(mc), h)
             y, p = d[f"target_h{h}"], d[f"p{h}"]
@@ -88,10 +89,11 @@ def main(argv=None):
     oof = pd.read_csv(OUTPUT_DIR / f"oof_{tag}.csv", dtype={"market_cd": str})
     test = pd.read_csv(OUTPUT_DIR / f"test_{tag}.csv", dtype={"market_cd": str})
 
-    q = quantiles(oof, b.interval_level, a.min_n)
+    hs = b.horizons
+    q = quantiles(oof, b.interval_level, a.min_n, hs)
     pooled_only = {POOLED: q[POOLED]}
-    cov, cov_pooled = coverage(test, q), coverage(test, pooled_only)
-    oof_cov = summarize(coverage(oof, q))
+    cov, cov_pooled = coverage(test, q, hs), coverage(test, pooled_only, hs)
+    oof_cov = summarize(coverage(oof, q, hs))
     s, sp = summarize(cov), summarize(cov_pooled)
 
     pd.set_option("display.width", 200)

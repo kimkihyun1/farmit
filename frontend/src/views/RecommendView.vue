@@ -25,6 +25,7 @@ import {
   bestPick,
   closedText,
   desiredWeekOptions,
+  forecastWeeks,
   forecastSeries,
   harvestPeriods,
   holidayNotices,
@@ -43,13 +44,14 @@ import {
 } from '@/utils/recommend'
 
 // SCR-005 판매 추천 = "오늘의 판매 판단" (REQ-REC-001~007, REQ-PRD-001~003, REQ-HIS-002, docs/api.md 2.5).
-// 위에서부터: 특수 상황 띠(최근 2주 내 알림) → 요약 카드 3개 → 가격 추이와 4주 예측 차트 → 예측 성적표 → 판매 추천 표 → 과거 사례.
+// 위에서부터: 특수 상황 띠(최근 2주 내 알림) → 요약 카드 3개 → 가격 추이와 예측 차트(저장성 4주, 단기 품목 2주) → 예측 성적표 → 판매 추천 표 → 과거 사례.
 // 오른쪽(모바일은 아래)에 판매 상담 채팅 패널 (ChatPanel, 지금 보는 품목으로 질문).
 // 판매 추천은 들어오자마자 물량 10kg·내 정보 비용으로 계산하고, "조건 바꾸기"에서 물량·시기·비용을 바꾸면 다시 계산한다.
 //  - 주간 추천: POST /api/recommendations — 시장 × 이번 주~3주 후, 예상 수령액 순위 (예측 대상 품목만)
 //  - 지금 팔면: POST /api/recommendations/now — 전국 시장 최근 7일 가격 기준 실수령액 순위 (모든 품목)
 // 예측 대상이 아닌 품목은 차트·요약 카드 없이 "지금 팔면" 탭만 보여 준다 (REQ-REC-003).
-const TOP = 10 // 처음에는 상위 10개만, "전체 보기"로 나머지 (사과는 32개 시장 × 4주 = 128행)
+const TOP = 5 // 처음에는 상위 5개만, "10개 더 보기"·"전체 보기"로 나머지 (사과는 32개 시장 × 4주 = 128행)
+const STEP = 10 // "더 보기" 한 번에 늘어나는 행 수
 const route = useRoute()
 const auth = useAuthStore()
 const currentItem = useCurrentItemStore()
@@ -63,8 +65,7 @@ const result = ref(null) // 주간 추천 { data, meta } · 예측 대상이 아
 const nowResult = ref(null) // 지금 팔면 { data, meta }
 const resultError = ref({ weekly: '', now: '' }) // 한쪽만 실패하면(503 등) 그 탭에만 문장으로
 const tab = ref('weekly') // 'weekly' | 'now'
-const showAll = ref(false)
-const weekOptions = desiredWeekOptions(todayKst())
+const shownCount = ref(TOP) // 표에 보여 줄 행 수 (두 탭이 같이 쓴다)
 
 
 onMounted(async () => {
@@ -121,7 +122,7 @@ async function calculate() {
     now: now.status === 'rejected' ? errorText(now.reason) : '',
   }
   if (!forecast) tab.value = 'now'
-  showAll.value = false
+  shownCount.value = TOP
   loadEvidence(form.value.item_id)
 }
 
@@ -155,13 +156,13 @@ watch(
 const rows = computed(() => result.value?.data.results ?? [])
 const pick = computed(() => bestPick(rows.value))
 const notices = computed(() => holidayNotices(rows.value))
-const shownRows = computed(() => (showAll.value ? rows.value : rows.value.slice(0, TOP)))
+const shownRows = computed(() => rows.value.slice(0, shownCount.value))
 const costs = computed(() => result.value?.meta.costs)
 // 운송비를 어떻게 계산했는지 한 줄 (편도 한 번, 단가를 넣지 않았으면 1톤 트럭 기준 기본 단가)
 const transportNote = (c) =>
   `운송비 = 시장까지 도로 거리 × ${fmt(c.transport_cost_per_km)}원/km${c.transport_cost_is_default ? '(1톤 트럭 연료비 기준 기본값)' : ''} + 통행료, 편도 한 번 기준입니다.`
 const nowRows = computed(() => nowResult.value?.data.results ?? [])
-const shownNowRows = computed(() => (showAll.value ? nowRows.value : nowRows.value.slice(0, TOP)))
+const shownNowRows = computed(() => nowRows.value.slice(0, shownCount.value))
 
 // ── 특수 상황 띠 (REQ-REC-004) ───────────────
 // 내 알림(내 지역·관심 품목 기준으로 이미 걸러짐) 중 최근 2주. 알림 목록에 품목이 없어 품목으로는 못 거른다.
@@ -245,6 +246,13 @@ watch(
     loadCases(itemId)
   },
 )
+// 이 품목이 예측하는 주 수: 저장성 4, 단기 2 (K63). 예측을 아직 못 불렀으면 4로 둔다
+const weeksAhead = computed(() => forecastWeeks(forecast.value?.rows) || 4)
+const weekOptions = computed(() => desiredWeekOptions(todayKst(), weeksAhead.value))
+// 고른 희망 시기가 이 품목의 예측 범위 밖이면 '상관없음'으로 돌린다 (4주 품목에서 단기 품목으로 바꿨을 때)
+watch(weekOptions, (options) => {
+  if (form.value?.desired_week && !options.some((o) => o.value === form.value.desired_week)) form.value.desired_week = ''
+})
 // 예측 시장 목록 (예측이 있는 시장, 처음 나온 순서)
 const forecastMarkets = computed(() => {
   const seen = new Map()
@@ -396,10 +404,10 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
               <p v-else class="stat-sub">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
             </div>
             <div class="card stat">
-              <p class="stat-label">2주 후 예측가<InfoTip term="range80" /></p>
-              <template v-if="cards?.twoWeeks">
-                <p class="stat-value accent">{{ fmt(cards.twoWeeks.price) }}<span class="unit">원/kg</span></p>
-                <p class="stat-sub">예상 범위 {{ fmt(cards.twoWeeks.lower) }} ~ {{ fmt(cards.twoWeeks.upper) }}</p>
+              <p class="stat-label">{{ horizonLabel(cards?.ahead?.horizon ?? 3) }} 예측가<InfoTip term="range80" /></p>
+              <template v-if="cards?.ahead">
+                <p class="stat-value accent">{{ fmt(cards.ahead.price) }}<span class="unit">원/kg</span></p>
+                <p class="stat-sub">예상 범위 {{ fmt(cards.ahead.lower) }} ~ {{ fmt(cards.ahead.upper) }}</p>
               </template>
               <p v-else class="stat-sub">{{ forecastError || (cards ? '이 시장 예측이 없습니다' : '불러오는 중…') }}</p>
             </div>
@@ -413,10 +421,10 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
             </div>
           </div>
 
-          <!-- 가격 추이와 4주 예측 (REQ-PRD-001·002) -->
+          <!-- 가격 추이와 예측: 저장성 4주, 단기 품목 2주 (REQ-PRD-001·002·006) -->
           <div class="card">
             <div class="card-head">
-              <h2>가격 추이와 4주 예측</h2>
+              <h2>가격 추이와 {{ weeksAhead }}주 예측</h2>
               <MarketSelect
                 v-if="forecastMarkets.length"
                 :model-value="chartMarketId"
@@ -427,6 +435,9 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
             <p v-if="forecastError" class="error">{{ forecastError }}</p>
             <ForecastChart v-else-if="chartSeries" :series="chartSeries" />
             <LoadingSpinner v-else label="차트를 그리는 중…" />
+            <p v-if="weeksAhead < 4" class="hint">
+              이 품목은 오래 저장하기 어려워 이번 주와 다음 주만 예측합니다.
+            </p>
             <p class="hint">
               실제 평균가는 끝난 주의 확정 가격(전 등급)이고, 예측은 aT 정산 가격·달력·날씨로 학습한 모델 결과이며 참고용입니다.
               띠는 80% 예측 범위입니다.
@@ -679,8 +690,14 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                   </table>
                 </div>
                 <div v-if="rows.length > TOP" class="more">
-                  <button type="button" class="link" @click="showAll = !showAll">
-                    {{ showAll ? `상위 ${TOP}개만 보기` : `전체 ${rows.length}개 보기` }}
+                  <template v-if="shownCount < rows.length">
+                    <button type="button" class="link" @click="shownCount += STEP">
+                      {{ Math.min(STEP, rows.length - shownCount) }}개 더 보기
+                    </button>
+                    <button type="button" class="link" @click="shownCount = rows.length">전체 {{ rows.length }}개 보기</button>
+                  </template>
+                  <button v-if="shownCount > TOP" type="button" class="link" @click="shownCount = TOP">
+                    상위 {{ TOP }}개만 보기
                   </button>
                 </div>
                 <p class="hint">
@@ -764,8 +781,14 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                   </table>
                 </div>
                 <div v-if="nowRows.length > TOP" class="more">
-                  <button type="button" class="link" @click="showAll = !showAll">
-                    {{ showAll ? `상위 ${TOP}개만 보기` : `전체 ${nowRows.length}개 보기` }}
+                  <template v-if="shownCount < nowRows.length">
+                    <button type="button" class="link" @click="shownCount += STEP">
+                      {{ Math.min(STEP, nowRows.length - shownCount) }}개 더 보기
+                    </button>
+                    <button type="button" class="link" @click="shownCount = nowRows.length">전체 {{ nowRows.length }}개 보기</button>
+                  </template>
+                  <button v-if="shownCount > TOP" type="button" class="link" @click="shownCount = TOP">
+                    상위 {{ TOP }}개만 보기
                   </button>
                 </div>
                 <p class="hint">
@@ -1226,8 +1249,11 @@ h3 {
   margin-top: 12px;
 }
 .more {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   margin-top: 8px;
-  text-align: center;
 }
 .link {
   border: 0;

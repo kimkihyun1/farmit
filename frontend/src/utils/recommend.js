@@ -19,13 +19,16 @@ export function recommendBody(form) {
   return body
 }
 
-// horizon 1 = 이번 주 … 4 = 3주 후 (api.md 2.5)
+// horizon 1 = 이번 주 … 4 = 3주 후 (api.md 2.5). 단기 품목은 1~2만 온다 (K63)
 export const horizonLabel = (h) => (h === 1 ? '이번 주' : `${h - 1}주 후`)
 
-// 희망 시기 선택지: 이번 주~3주 후 월요일. 값은 그 주 월요일 날짜(서버는 그 날짜가 든 주에 is_desired 표시)
-export function desiredWeekOptions(today) {
+// 그 품목이 몇 주 앞까지 예측하는지 (GET /api/forecasts 행의 가장 큰 horizon). 저장성 4, 단기 2, 행이 없으면 0
+export const forecastWeeks = (forecasts) => Math.max(0, ...(forecasts ?? []).map((r) => r.horizon))
+
+// 희망 시기 선택지: 이번 주부터 weeks주(기본 4 = 이번 주~3주 후) 월요일. 값은 그 주 월요일 날짜(서버는 그 날짜가 든 주에 is_desired 표시)
+export function desiredWeekOptions(today, weeks = 4) {
   const monday = mondayOf(today)
-  return [1, 2, 3, 4].map((h) => ({ value: addDays(monday, (h - 1) * 7), label: horizonLabel(h) }))
+  return Array.from({ length: weeks }, (_, i) => ({ value: addDays(monday, i * 7), label: horizonLabel(i + 1) }))
 }
 
 // 'YYYY-MM-DD' 월요일 → '11/16~11/22' (대상 주 범위)
@@ -126,16 +129,25 @@ export function forecastSeries(weekly, forecasts, marketId, baseWeek) {
 }
 
 /**
- * 요약 카드 세 개: 지난주 평균가(전주 대비) · 2주 후 예측가(범위) · 지난주 거래 물량(전주 대비).
+ * 요약 카드 세 개: 지난주 평균가(전주 대비) · 앞날 예측가(범위) · 지난주 거래 물량(전주 대비).
+ * 앞날 예측가는 2주 후(horizon 3)이고, 단기 품목처럼 그 예측이 없으면 가장 먼 예측(1주 후)을 쓴다.
  * 실제 값은 끝난 주(baseWeek 전)만 쓴다. 값이 없으면 그 칸은 null.
  */
 export function summaryCards(weekly, forecasts, marketId, baseWeek) {
   const done = weekly.filter((r) => r.period < baseWeek && r.avg_price != null)
   const [prev, last] = done.slice(-2).length === 2 ? done.slice(-2) : [null, done.at(-1) ?? null]
-  const h3 = forecasts.find((r) => r.market_id === marketId && r.horizon === 3) // horizon 3 = 2주 후
+  const ahead = forecasts
+    .filter((r) => r.market_id === marketId && r.horizon <= 3) // horizon 3 = 2주 후
+    .sort((a, b) => b.horizon - a.horizon)[0]
   return {
     lastWeek: last && { period: last.period, price: last.avg_price, changePct: pctChange(last.avg_price, prev?.avg_price) },
-    twoWeeks: h3 && { targetWeek: h3.target_week, price: h3.pred_price, lower: h3.lower80, upper: h3.upper80 },
+    ahead: ahead && {
+      horizon: ahead.horizon,
+      targetWeek: ahead.target_week,
+      price: ahead.pred_price,
+      lower: ahead.lower80,
+      upper: ahead.upper80,
+    },
     volume: last && { period: last.period, kg: last.volume_kg, changePct: pctChange(last.volume_kg, prev?.volume_kg) },
   }
 }

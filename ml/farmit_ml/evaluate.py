@@ -20,11 +20,12 @@ from .metrics import baseline_pred, dir_acc, mae, nmae
 from .settings import HORIZONS, OUTPUT_DIR, add_config_args, bundle_from_args
 
 
-def scores(te: pd.DataFrame, P: np.ndarray) -> dict:
-    r = {f"nmae_h{h}": nmae(te[f"target_h{h}"], P[:, j]) for j, h in enumerate(HORIZONS)}
-    r["nmae"] = float(np.mean([r[f"nmae_h{h}"] for h in HORIZONS]))
-    r["mae"] = float(np.mean([mae(te[f"target_h{h}"], P[:, j]) for j, h in enumerate(HORIZONS)]))
-    r["dir_acc"] = float(np.mean([dir_acc(te[f"target_h{h}"], P[:, j], te["price_kg"]) for j, h in enumerate(HORIZONS)]))
+def scores(te: pd.DataFrame, P: np.ndarray, hs=HORIZONS) -> dict:
+    """hs(품목의 예측 범위)만 채점한다. P는 항상 N×4이고 h의 열은 h-1이다."""
+    r = {f"nmae_h{h}": nmae(te[f"target_h{h}"], P[:, h - 1]) for h in hs}
+    r["nmae"] = float(np.mean([r[f"nmae_h{h}"] for h in hs]))
+    r["mae"] = float(np.mean([mae(te[f"target_h{h}"], P[:, h - 1]) for h in hs]))
+    r["dir_acc"] = float(np.mean([dir_acc(te[f"target_h{h}"], P[:, h - 1], te["price_kg"]) for h in hs]))
     return r
 
 
@@ -42,13 +43,13 @@ def main(argv=None):
 
     wide_raw, parts = ensemble.predict(b, df, trn, te, use_postprocess=False)
     wide = ensemble.postprocess.apply(wide_raw, df, b.pp_weights, list(b.markets), b.pp_n_weeks)
-    cols = [f"p{h}" for h in HORIZONS]
+    cols, hs = [f"p{h}" for h in HORIZONS], b.horizons
     table = {
-        "B1 직전값": scores(te, np.column_stack([baseline_pred(te, "B1_last")] * len(HORIZONS))),
-        "B2 4주MA": scores(te, np.column_stack([baseline_pred(te, "B2_ma4")] * len(HORIZONS))),
-        **{k: scores(te, p) for k, p in parts.items()},
-        f"{b.version} 앙상블": scores(te, wide_raw[cols].values),
-        f"{b.version} 앙상블 + 후처리": scores(te, wide[cols].values),
+        "B1 직전값": scores(te, np.column_stack([baseline_pred(te, "B1_last")] * len(HORIZONS)), hs),
+        "B2 4주MA": scores(te, np.column_stack([baseline_pred(te, "B2_ma4")] * len(HORIZONS)), hs),
+        **{k: scores(te, p, hs) for k, p in parts.items()},
+        f"{b.version} 앙상블": scores(te, wide_raw[cols].values, hs),
+        f"{b.version} 앙상블 + 후처리": scores(te, wide[cols].values, hs),
     }
     res = pd.DataFrame(table).T
     line = res.loc[["B1 직전값", "B2 4주MA"], "nmae"].min()
