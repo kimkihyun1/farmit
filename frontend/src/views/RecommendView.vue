@@ -350,8 +350,8 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 
 <template>
   <section class="recommend-view">
-    <div class="title-row">
-      <h1>오늘의 판매 판단<template v-if="selectedItem"> · {{ selectedItem.name }}</template></h1>
+    <div class="page-head">
+      <h1 class="page-title">오늘의 판매 판단<template v-if="selectedItem"> · {{ selectedItem.name }}</template></h1>
       <label v-if="form" class="item-pick">
         <span>품목</span>
         <ItemSelect v-model="form.item_id" :items="items" />
@@ -381,50 +381,50 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
     <div v-if="form" class="layout">
       <div class="main">
         <!-- 예측 대상이 아닌 품목: 차트·요약 없이 "지금 팔면"만 (REQ-REC-003) -->
-        <p v-if="!isForecast" class="notice" role="note">
+        <p v-if="!isForecast" class="callout" role="note">
           {{ nowResult?.meta.message ?? '이 품목은 아직 가격 예측을 제공하지 않습니다.' }} 최근 확정 가격으로 지금 팔 때의
           실수령액만 비교합니다.
         </p>
 
         <template v-else>
           <!-- 요약 카드 3개: 차트에서 고른 시장 기준 -->
-          <div class="cards">
+          <div class="panel cards">
             <div class="card stat">
               <p class="stat-label">지난주 평균가 · {{ chartMarketName || '시장' }}</p>
               <template v-if="cards?.lastWeek">
-                <p class="stat-value">{{ fmt(cards.lastWeek.price) }}<span class="unit">원/kg</span></p>
+                <p class="stat-value">{{ fmt(cards.lastWeek.price) }}<span class="stat-unit">원/kg</span></p>
                 <p
                   v-if="cards.lastWeek.changePct != null"
-                  class="stat-sub"
+                  class="stat-meta"
                   :class="cards.lastWeek.changePct >= 0 ? 'up' : 'down'"
                 >
                   전주보다 {{ formatPct(cards.lastWeek.changePct) }}
                 </p>
               </template>
-              <p v-else class="stat-sub">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
+              <p v-else class="stat-meta">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
             </div>
             <div class="card stat">
               <p class="stat-label">{{ horizonLabel(cards?.ahead?.horizon ?? 3) }} 예측가<InfoTip term="range80" /></p>
               <template v-if="cards?.ahead">
-                <p class="stat-value accent">{{ fmt(cards.ahead.price) }}<span class="unit">원/kg</span></p>
-                <p class="stat-sub">예상 범위 {{ fmt(cards.ahead.lower) }} ~ {{ fmt(cards.ahead.upper) }}</p>
+                <p class="stat-value">{{ fmt(cards.ahead.price) }}<span class="stat-unit">원/kg</span></p>
+                <p class="stat-meta">예상 범위 {{ fmt(cards.ahead.lower) }} ~ {{ fmt(cards.ahead.upper) }}</p>
               </template>
-              <p v-else class="stat-sub">{{ forecastError || (cards ? '이 시장 예측이 없습니다' : '불러오는 중…') }}</p>
+              <p v-else class="stat-meta">{{ forecastError || (cards ? '이 시장 예측이 없습니다' : '불러오는 중…') }}</p>
             </div>
             <div class="card stat">
               <p class="stat-label">지난주 거래 물량 · {{ chartMarketName || '시장' }}</p>
               <template v-if="cards?.volume">
-                <p class="stat-value">{{ fmt(cards.volume.kg / 1000, 1) }}<span class="unit">톤</span></p>
-                <p v-if="cards.volume.changePct != null" class="stat-sub">전주보다 {{ formatPct(cards.volume.changePct) }}</p>
+                <p class="stat-value">{{ fmt(cards.volume.kg / 1000, 1) }}<span class="stat-unit">톤</span></p>
+                <p v-if="cards.volume.changePct != null" class="stat-meta">전주보다 {{ formatPct(cards.volume.changePct) }}</p>
               </template>
-              <p v-else class="stat-sub">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
+              <p v-else class="stat-meta">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
             </div>
           </div>
 
           <!-- 가격 추이와 예측: 저장성 4주, 단기 품목 2주 (REQ-PRD-001·002·006) -->
           <div class="card">
             <div class="card-head">
-              <h2>가격 추이와 {{ weeksAhead }}주 예측</h2>
+              <h2 class="card-title">가격 추이와 {{ weeksAhead }}주 예측</h2>
               <MarketSelect
                 v-if="forecastMarkets.length"
                 :model-value="chartMarketId"
@@ -435,10 +435,10 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
             <p v-if="forecastError" class="error">{{ forecastError }}</p>
             <ForecastChart v-else-if="chartSeries" :series="chartSeries" />
             <LoadingSpinner v-else label="차트를 그리는 중…" />
-            <p v-if="weeksAhead < 4" class="hint">
+            <p v-if="weeksAhead < 4" class="footnote">
               이 품목은 오래 저장하기 어려워 이번 주와 다음 주만 예측합니다.
             </p>
-            <p class="hint">
+            <p class="footnote">
               실제 평균가는 끝난 주의 확정 가격(전 등급)이고, 예측은 aT 정산 가격·달력·날씨로 학습한 모델 결과이며 참고용입니다.
               띠는 80% 예측 범위입니다.
             </p>
@@ -447,7 +447,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
           <!-- 예측 성적표: 지난 예측과 실제 가격 (REQ-PRD-005) -->
           <div v-if="history" class="card">
             <div class="card-head">
-              <h2>지난 예측은 얼마나 맞았나 · {{ chartMarketName }}</h2>
+              <h2 class="card-title">지난 예측은 얼마나 맞았나 · {{ chartMarketName }}</h2>
               <p v-if="score" class="meta">끝난 {{ history.meta.weeks }}주 기록</p>
             </div>
             <p v-if="!score" class="hint">
@@ -468,18 +468,18 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                 </button>
               </div>
               <div class="cards">
-                <div class="card stat">
+                <div class="tile stat">
                   <p class="stat-label">평균 오차</p>
-                  <p class="stat-value">{{ fmt(score.maePct, 1) }}<span class="unit">%</span></p>
-                  <p class="stat-sub">예측가와 실제 평균가의 차이 (작을수록 좋음)</p>
+                  <p class="stat-value">{{ fmt(score.maePct, 1) }}<span class="stat-unit">%</span></p>
+                  <p class="stat-meta">예측가와 실제 평균가의 차이 (작을수록 좋음)</p>
                 </div>
-                <div class="card stat">
+                <div class="tile stat">
                   <p class="stat-label">예상 범위 적중<InfoTip term="range80" /></p>
-                  <p class="stat-value">{{ score.hits }}<span class="unit">/ {{ score.count }}주</span></p>
-                  <p class="stat-sub">실제 가격이 예상 범위 안에 든 주 ({{ fmt(score.hitPct, 1) }}%)</p>
+                  <p class="stat-value">{{ score.hits }}<span class="stat-unit">/ {{ score.count }}주</span></p>
+                  <p class="stat-meta">실제 가격이 예상 범위 안에 든 주 ({{ fmt(score.hitPct, 1) }}%)</p>
                 </div>
               </div>
-              <p v-if="history.meta.weeks < SCORE_MIN_WEEKS" class="notice" role="note">
+              <p v-if="history.meta.weeks < SCORE_MIN_WEEKS" class="callout" role="note">
                 아직 {{ history.meta.weeks }}주치 기록이라 참고만 해 주세요. 주가 쌓일수록 믿을 만한 숫자가 됩니다.
               </p>
               <div class="table-wrap">
@@ -497,7 +497,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                     <tr v-for="r in score.rows" :key="r.target_week">
                       <td data-label="대상 주">
                         {{ weekRange(r.target_week) }}
-                        <span v-if="r.holiday_near" class="badge warn" title="명절 3주 이내인 주는 예측이 어긋나기 쉽습니다">명절</span>
+                        <span v-if="r.holiday_near" class="badge badge--danger" title="명절 3주 이내인 주는 예측이 어긋나기 쉽습니다">명절</span>
                       </td>
                       <td class="num" data-label="예측가 (원/kg)">
                         {{ fmt(r.pred_price) }}
@@ -506,13 +506,13 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                       <td class="num" data-label="실제 평균가"><span class="strong">{{ fmt(r.actual_price) }}</span></td>
                       <td class="num" data-label="오차">{{ formatPct(r.error_pct) }}</td>
                       <td data-label="예상 범위">
-                        <span class="badge" :class="{ closed: !r.in_range }">{{ r.in_range ? '안' : '밖' }}</span>
+                        <span class="badge" :class="{ 'badge--primary': r.in_range }">{{ r.in_range ? '안' : '밖' }}</span>
                       </td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-              <p class="hint">
+              <p class="footnote">
                 오차 = (예측가 − 실제 평균가) ÷ 실제 평균가. +는 예측이 실제보다 높았다는 뜻입니다. 맞지 않은 주도 빼지 않고 보여 줍니다.
               </p>
             </template>
@@ -522,7 +522,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
         <!-- 판매 추천 (REQ-REC-001~007) -->
         <div class="card" :class="{ dim: loading && hasResult }">
           <div class="card-head">
-            <h2>판매 추천 · {{ fmt(form.volume_kg || 0, 1) }}kg 기준 손에 남는 돈</h2>
+            <h2 class="card-title">판매 추천 · {{ fmt(form.volume_kg || 0, 1) }}kg 기준 손에 남는 돈</h2>
             <p class="meta">
               운송비·보관비를 뺀 금액<template v-if="auth.user?.sigungu">
                 · 내 위치 {{ auth.user.sido }} {{ auth.user.sigungu }}</template
@@ -531,13 +531,17 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
           </div>
 
           <!-- 추천 한 줄: 주간 추천 1위 -->
-          <p v-if="isForecast && pick" class="pick">
-            <span class="pick-badge">추천</span>
-            <strong>{{ pick.top.market_name }} · {{ horizonLabel(pick.top.horizon) }} 판매</strong>
-            약 {{ fmt(pick.top.net_won) }}원
-            <template v-if="pick.gain > 0"> · 이번 주 판매보다 약 {{ fmt(pick.gain) }}원 더 남음</template>
-            <span class="sub">(예측 범위에 따라 달라질 수 있음)</span>
-          </p>
+          <!-- 이 화면에서 가장 중요한 정보라 숫자 타일(라벨 → 큰 숫자 → 보조 설명)로 혼자 강조한다 -->
+          <div v-if="isForecast && pick" class="pick">
+            <p class="stat-label">
+              <span class="badge">추천</span>
+              <strong class="pick-market">{{ pick.top.market_name }} · {{ horizonLabel(pick.top.horizon) }} 판매</strong>
+            </p>
+            <p class="stat-value">약 {{ fmt(pick.top.net_won) }}<span class="stat-unit">원</span></p>
+            <p class="stat-meta">
+              <template v-if="pick.gain > 0">이번 주 판매보다 약 {{ fmt(pick.gain) }}원 더 남음 </template>(예측 범위에 따라 달라질 수 있음)
+            </p>
+          </div>
 
           <!-- 조건 바꾸기: 물량·희망 시기·비용. 바꾸면 0.5초 뒤 다시 계산 -->
           <details class="conditions" :open="conditionsOpen" @toggle="conditionsOpen = $event.target.open">
@@ -619,19 +623,19 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
               <p v-if="resultError.weekly" class="error" role="alert">{{ resultError.weekly }}</p>
               <template v-else-if="result">
                 <div class="result-head">
-                  <h2>주간 추천 · 예상 수령액 순위</h2>
+                  <h2 class="card-title">주간 추천 · 예상 수령액 순위</h2>
                   <p class="meta">
                     물량 {{ fmt(result.meta.volume_kg, 1) }}kg · {{ result.meta.base_week }} 주 예측 ·
                     {{ rows.length }}개 (시장 × 시점)
                   </p>
                 </div>
                 <!-- 명절 주의 (REQ-PRD-003): 대상 주가 명절 21일 이내인 행이 있으면 문구를 표 위에 한 번, 행에는 표시만 -->
-                <p v-for="n in notices" :key="n" class="notice warn" role="note">⚠ {{ n }}</p>
-                <p v-if="costs && !costs.transport_applied" class="notice">
+                <p v-for="n in notices" :key="n" class="callout callout--danger" role="note">⚠ {{ n }}</p>
+                <p v-if="costs && !costs.transport_applied" class="callout">
                   내 정보에 위치가 없어 운송비를 반영하지 않았습니다. 내 정보에서 위치를 넣으면 시장까지 도로 거리와 통행료로 계산합니다.
                 </p>
                 <div class="table-wrap">
-                  <table class="stack-on-mobile">
+                  <table class="stack-on-mobile rank">
                     <thead>
                       <tr>
                         <th scope="col" class="num">순위</th>
@@ -655,13 +659,13 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                             {{ fmt(r.distance_km, 1) }}km<template v-if="r.distance_type === 'straight'"> (직선)</template>
                           </span>
                           <!-- 휴장 (REQ-REC-005): 순위에서 빼지 않고 표시만 -->
-                          <span v-if="r.is_closed" class="badge closed">{{ closedText(r.closed_dates) }}</span>
+                          <span v-if="r.is_closed" class="badge">{{ closedText(r.closed_dates) }}</span>
                         </td>
                         <td data-label="시점">
                           {{ horizonLabel(r.horizon) }}
                           <span class="sub">{{ weekRange(r.target_week) }}</span>
-                          <span v-if="r.is_desired" class="badge">희망</span>
-                          <span v-if="r.holiday_notice" class="badge warn" :title="r.holiday_notice">명절 주의</span>
+                          <span v-if="r.is_desired" class="badge badge--primary">희망</span>
+                          <span v-if="r.holiday_notice" class="badge badge--danger" :title="r.holiday_notice">명절 주의</span>
                         </td>
                         <td class="num" data-label="예측가 (원/kg)">
                           {{ fmt(r.pred_price) }}
@@ -700,7 +704,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                     상위 {{ TOP }}개만 보기
                   </button>
                 </div>
-                <p class="hint">
+                <p class="footnote">
                   예상 수령액 = 예측가 × 물량 × (1 − 감모율) − 운송비 − 보관비. 예측은 참고 정보이며 실제 경매가와 다를 수 있습니다.
                   <template v-if="costs?.transport_applied">{{ transportNote(costs) }}</template>
                 </p>
@@ -712,7 +716,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
               <p v-if="resultError.now" class="error" role="alert">{{ resultError.now }}</p>
               <template v-else-if="nowResult">
                 <div class="result-head">
-                  <h2>지금 팔면 · 실수령액 순위</h2>
+                  <h2 class="card-title">지금 팔면 · 실수령액 순위</h2>
                   <p class="meta">
                     물량 {{ fmt(nowResult.meta.volume_kg, 1) }}kg ·
                     <template v-if="nowResult.meta.base_date">
@@ -722,14 +726,14 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                   </p>
                 </div>
                 <!-- 운송비 미반영·오래된 정산 등 서버가 준 안내 -->
-                <p v-for="w in nowResult.meta.warnings" :key="w" class="notice">{{ w }}</p>
+                <p v-for="w in nowResult.meta.warnings" :key="w" class="callout">{{ w }}</p>
                 <EmptyState
                   v-if="!nowRows.length"
                   title="최근 확정 가격이 없습니다"
                   description="이 품목은 최근 7일 동안 수집 대상 시장에서 거래가 없었습니다."
                 />
                 <div v-else class="table-wrap">
-                  <table class="stack-on-mobile">
+                  <table class="stack-on-mobile rank">
                     <thead>
                       <tr>
                         <th scope="col" class="num">순위</th>
@@ -749,12 +753,12 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                           <span v-if="r.distance_km != null" class="sub">
                             {{ fmt(r.distance_km, 1) }}km<template v-if="r.distance_type === 'straight'"> (직선)</template>
                           </span>
-                          <span v-if="r.low_trade" class="badge closed" title="최근 거래일·물량이 적어 가격이 흔들릴 수 있습니다">
+                          <span v-if="r.low_trade" class="badge" title="최근 거래일·물량이 적어 가격이 흔들릴 수 있습니다">
                             거래 적음
                           </span>
                           <span
                             v-if="r.volume_warning"
-                            class="badge warn"
+                            class="badge badge--danger"
                             title="내 물량이 이 시장 하루 평균 거래량보다 훨씬 많아 값이 내려갈 수 있습니다"
                           >
                             물량 과다
@@ -791,7 +795,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                     상위 {{ TOP }}개만 보기
                   </button>
                 </div>
-                <p class="hint">
+                <p class="footnote">
                   실수령액 = 최근 7일 물량 가중 평균가 × 물량 × (1 − 감모율) − 운송비. 보관비는 없습니다(지금 판매).
                   <template v-if="nowResult.meta.costs.transport_applied">{{ transportNote(nowResult.meta.costs) }}</template>
                 </p>
@@ -827,8 +831,8 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
         <!-- 과거 사례 요약 (REQ-HIS-002) -->
         <div v-if="cases" class="card">
           <div class="card-head">
-            <h2>과거 사례 · 날씨·사건 뒤 {{ selectedItem?.name }} 가격</h2>
-            <RouterLink :to="{ name: 'cases', query: { item_id: form.item_id } }" class="meta link-text">자세히 보기 →</RouterLink>
+            <h2 class="card-title">과거 사례 · 날씨·사건 뒤 {{ selectedItem?.name }} 가격</h2>
+            <RouterLink :to="{ name: 'cases', query: { item_id: form.item_id } }" class="more-link">자세히 보기 →</RouterLink>
           </div>
           <p v-if="cases.summary === null" class="sub">과거 사례를 불러오지 못했습니다.</p>
           <p v-else-if="!caseBars.length" class="sub">이 품목의 과거 사례가 아직 없습니다.</p>
@@ -844,7 +848,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                 </span>
               </li>
             </ul>
-            <p class="hint">{{ cases.notice }}</p>
+            <p class="footnote">{{ cases.notice }}</p>
           </template>
         </div>
       </div>
@@ -861,51 +865,26 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 </template>
 
 <style scoped>
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 16px;
-}
-h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-}
+/* 카드·제목 모양은 전역(ui.css)을 쓰고 여기서는 배치만 덧붙인다 */
 .card {
-  margin-bottom: 16px;
-  padding: 18px 20px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
-  box-shadow: var(--shadow-card);
+  margin-bottom: var(--space-4);
 }
 /* ── 판매 판단 배치 ── */
-.title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 16px;
-}
-.title-row h1 {
-  margin-bottom: 0;
-}
 .item-pick {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 .banner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 16px;
-  margin-bottom: 16px;
-  padding: 14px 18px;
-  border: 1px solid var(--color-danger);
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--color-danger-soft);
 }
@@ -917,7 +896,7 @@ h2 {
   border-radius: var(--radius);
   background: var(--color-danger);
   color: var(--color-on-danger);
-  font-size: 1.2rem;
+  font-size: var(--font-size-lg);
 }
 .banner-body {
   flex: 1;
@@ -938,7 +917,7 @@ h2 {
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: start;
 }
 .main {
@@ -946,7 +925,7 @@ h2 {
 }
 .side {
   position: sticky;
-  top: 16px;
+  top: var(--space-4);
 }
 @media (max-width: 1024px) {
   .layout {
@@ -959,101 +938,86 @@ h2 {
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 .cards .card {
   margin-bottom: 0;
 }
-.stat-label {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+/* 요약 카드 3장은 성격이 같아 패널 하나로 묶는다 (패널 안 카드 간격은 좁게) */
+.panel.cards {
+  gap: var(--space-2);
 }
-.stat-value {
-  margin: 4px 0;
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: var(--color-heading);
-  font-variant-numeric: tabular-nums;
+/* 카드 안 숫자 타일: 카드 안에서 다시 테두리를 두르지 않고 옅은 바탕으로만 구분 */
+.tile {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-background-soft);
 }
-.stat-value.accent {
-  color: var(--color-primary);
-}
-.unit {
-  margin-left: 4px;
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-  color: var(--color-text-muted);
-}
-.stat-sub {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-.stat-sub.up {
-  color: var(--color-up);
-}
-.stat-sub.down {
-  color: var(--color-down);
+/* 요약·성적 숫자는 한 단계 작게: 이 화면의 대표 숫자는 추천 1위 예상 수령액(.pick) 하나다 */
+.cards .stat-value {
+  font-size: var(--font-size-xl);
 }
 .card-head {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
-  margin-bottom: 12px;
+  gap: var(--space-1) var(--space-3);
 }
+/* 추천 1위: 시장·시점과 예상 수령액. 이 화면에서 강조색 바탕을 쓰는 유일한 곳 */
 .pick {
-  margin-bottom: 12px;
-  padding: 12px 14px;
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
   border-radius: var(--radius);
   background: var(--color-primary-soft);
-  color: var(--color-heading);
 }
-.pick-badge {
-  margin-right: 6px;
-  padding: 2px 10px;
-  border-radius: 999px;
+.pick .badge {
+  margin-left: 0;
   background: var(--color-primary);
   color: var(--color-on-primary);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+}
+.pick-market {
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  color: var(--color-heading);
+}
+.pick .stat-value {
+  color: var(--color-primary);
 }
 .conditions {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 .conditions summary {
   cursor: pointer;
   font-size: var(--font-size-sm);
-  color: var(--color-primary);
+  color: var(--color-text);
 }
 .conditions .form {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 .case-bars {
   list-style: none;
   padding: 0;
-  margin: 8px 0;
+  margin: var(--space-2) 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .case-bars li {
   display: grid;
   grid-template-columns: 120px minmax(0, 1fr) 120px;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .bar-track {
   height: 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-background-mute);
   overflow: hidden;
 }
 .bar {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .bar.up {
   background: var(--color-up);
@@ -1063,11 +1027,8 @@ h2 {
 }
 .case-pct {
   text-align: right;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-}
-.link-text {
-  color: var(--color-primary);
 }
 @media (max-width: 600px) {
   .case-bars li {
@@ -1081,24 +1042,24 @@ h2 {
 .form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px 16px;
+  gap: var(--space-3) var(--space-4);
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 select {
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -1117,22 +1078,21 @@ select {
   color: var(--color-text-muted);
 }
 .sub {
-  margin-left: 4px;
+  margin-left: var(--space-1);
 }
 .result-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 12px;
-  margin-bottom: 8px;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
 }
-.notice {
-  margin-bottom: 8px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--color-background-mute);
-  font-size: var(--font-size-sm);
+.callout {
+  margin-bottom: var(--space-2);
+}
+.footnote + .footnote {
+  padding-top: var(--space-1);
 }
 .table-wrap {
   overflow-x: auto; /* 좁은 화면에서는 표만 가로로 밀어 본다 */
@@ -1143,7 +1103,7 @@ table {
 }
 th,
 td {
-  padding: 10px 8px;
+  padding: var(--space-3) var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   white-space: nowrap;
@@ -1151,26 +1111,24 @@ td {
 thead th {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
 }
+/* 위의 th, td { text-align: left }가 전역 .num보다 우선하므로 오른쪽 정렬만 다시 적는다 */
 .num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .strong {
-  font-weight: 600;
   color: var(--color-heading);
+}
+/* 순위 표에서는 1위 금액만 굵게, 나머지 순위는 차분하게 */
+.rank tbody tr:first-child .strong {
+  font-weight: 700;
 }
 tr.desired {
   background: var(--color-background-soft);
 }
 .badge {
-  margin-left: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-size: var(--font-size-sm);
+  margin-left: var(--space-1);
 }
 .line,
 .th-sub {
@@ -1185,50 +1143,37 @@ tr.desired {
 .vs.down {
   color: var(--color-danger);
 }
-.badge.closed {
-  background: var(--color-background-mute);
-  color: var(--color-text);
-}
-.badge.warn {
-  background: var(--color-danger);
-  color: var(--color-on-primary);
-}
-.notice.warn {
-  border-left: 4px solid var(--color-danger);
-  color: var(--color-heading);
-}
 .evidence {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-  margin-top: 16px;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }
 .evidence section {
-  padding: 12px;
-  border: 1px solid var(--color-border);
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
   background: var(--color-background-soft);
 }
 h3 {
-  margin-bottom: 6px;
-  font-size: var(--font-size-md);
-  font-weight: 600;
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
   color: var(--color-heading);
 }
 .evidence ul {
-  padding-left: 18px;
+  padding-left: var(--space-4);
 }
 .evidence a {
   color: var(--color-primary);
 }
 .tabs {
   display: flex;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
   border-bottom: 1px solid var(--color-border);
 }
 .tabs button {
-  padding: 8px 14px;
+  padding: var(--space-2) var(--space-4);
   border: 0;
   border-bottom: 3px solid transparent;
   background: none;
@@ -1239,37 +1184,35 @@ h3 {
 .tabs button.active {
   border-bottom-color: var(--color-primary);
   color: var(--color-heading);
-  font-weight: 600;
+  font-weight: 700;
 }
 .tabs button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 .actions.chat {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 .more {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 4px 20px;
-  margin-top: 8px;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-2);
 }
 .link {
   border: 0;
   background: none;
-  color: var(--color-primary);
+  color: var(--color-text-muted);
   font: inherit;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.result-head + .notice,
-.more + .hint,
-.table-wrap + .hint {
-  margin-top: 8px;
+.link:hover {
+  color: var(--color-primary);
 }
 .error {
-  color: var(--color-danger);
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .dim {
   opacity: 0.5;

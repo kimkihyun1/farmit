@@ -73,7 +73,7 @@ watch(
             <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" />
             <path d="M10 20a2 2 0 0 0 4 0" />
           </svg>
-          <span v-if="unreadCount" class="badge">{{ unreadCount }}</span>
+          <span v-if="unreadCount" class="count-badge">{{ unreadCount }}</span>
         </RouterLink>
         <RouterLink v-if="auth.isLoggedIn" :to="{ name: 'mypage' }" class="icon-link" aria-label="내 정보">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -99,55 +99,47 @@ watch(
 .bar {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 0 16px;
+  padding: 0 var(--space-4);
   min-height: 60px;
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: var(--space-6);
 }
 .logo {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-weight: 800;
   font-size: var(--font-size-lg);
-  letter-spacing: -0.03em;
-  color: var(--color-primary);
+  color: var(--color-heading);
   text-decoration: none;
 }
 .logo-mark {
   height: 34px;
 }
 .menu {
+  align-self: stretch;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-5);
+}
+/* 선 탭: 지금 있는 메뉴만 짙은 글자 + 아래 2px 선 */
+.menu-link {
   display: flex;
   align-items: center;
-  gap: 4px;
-}
-.menu-link {
-  position: relative;
-  padding: 8px 12px;
-  border-radius: var(--radius);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px; /* 막대 아래 구분선 위에 겹친다 */
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
 }
 .menu-link:hover {
   color: var(--color-heading);
-  background: var(--color-background-mute);
 }
 /* 지금 있는 메뉴: 하위 화면(예: 과거 사례)에 있어도 '가격 통계'가 켜진다 */
 .menu-link.active {
+  border-bottom-color: var(--color-heading);
   color: var(--color-heading);
-}
-.menu-link.active::after {
-  content: '';
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: -11px; /* 헤더 아래 선 위에 겹친다 */
-  height: 2px;
-  border-radius: 2px;
-  background: var(--color-primary);
 }
 .utils {
   margin-left: auto;
@@ -158,7 +150,7 @@ watch(
 .icon-link {
   position: relative;
   display: flex;
-  padding: 8px;
+  padding: var(--space-2);
   border-radius: var(--radius);
   color: var(--color-text);
 }
@@ -169,8 +161,8 @@ watch(
   color: var(--color-primary);
 }
 .text-link {
-  margin-left: 4px;
-  padding: 8px 10px;
+  margin-left: var(--space-1);
+  padding: var(--space-1) var(--space-3);
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -185,8 +177,8 @@ watch(
   color: var(--color-heading);
 }
 .login {
-  color: var(--color-primary);
-  font-weight: 600;
+  color: var(--color-heading);
+  font-weight: 700;
 }
 svg {
   width: 22px;
@@ -197,16 +189,17 @@ svg {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.badge {
+/* 읽지 않은 알림 수. 전역 .badge(라벨)와 겹치지 않게 count-badge라 부른다 */
+.count-badge {
   position: absolute;
   top: 2px;
   left: 20px;
   min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
   background: var(--color-danger);
   color: var(--color-on-danger);
-  font-size: 0.7rem; /* 배지 안 숫자라 변수보다 작게 */
+  font-size: var(--font-size-xs); /* 배지 안 숫자라 변수보다 작게 */
   line-height: 18px;
   text-align: center;
 }

@@ -316,15 +316,15 @@ watch(() => [props.periods, props.rows, props.forecast, props.viewStart], render
   <div>
     <dl v-if="summary" class="summary">
       <div class="tile main">
-        <dt>최근 평균가 <small>{{ summary.period }}</small></dt>
-        <dd>{{ fmt(summary.price) }}<span class="unit">원/kg</span></dd>
+        <dt class="stat-label">최근 평균가 <small>{{ summary.period }}</small></dt>
+        <dd>{{ fmt(summary.price) }}<span class="stat-unit">원/kg</span></dd>
       </div>
       <div class="tile">
-        <dt>기간 처음 대비 <small>{{ summary.startPeriod }}</small></dt>
+        <dt class="stat-label">기간 처음 대비 <small>{{ summary.startPeriod }}</small></dt>
         <dd :class="change(summary.sinceStart).cls">{{ change(summary.sinceStart).text }}</dd>
       </div>
       <div class="tile">
-        <dt>전년 같은 시기 대비</dt>
+        <dt class="stat-label">전년 같은 시기 대비</dt>
         <dd :class="change(summary.vsLastYear).cls">{{ change(summary.vsLastYear).text }}</dd>
       </div>
     </dl>
@@ -337,7 +337,7 @@ watch(() => [props.periods, props.rows, props.forecast, props.viewStart], render
       @mousedown="onPanStart"
       @contextmenu.prevent
     ></div>
-    <p class="hint">
+    <p class="footnote">
       마우스 휠로 확대·축소, 오른쪽 버튼(또는 왼쪽 버튼)으로 끌어 이동합니다. 오른쪽으로 끌면 고른 기간보다 앞선 과거(5년 전까지)도
       볼 수 있습니다.
       <template v-if="forecast.some((f) => f.kind === 'backtest')">
@@ -352,22 +352,19 @@ watch(() => [props.periods, props.rows, props.forecast, props.viewStart], render
 .summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 .tile {
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-3);
   border-radius: var(--radius);
   background: var(--color-background-soft);
 }
-.tile dt {
-  font-size: var(--font-size-sm);
+.tile dt small {
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
-.tile dt small {
-  margin-left: 4px;
-  font-size: 0.75rem;
-}
+/* 칸이 셋으로 나뉘어 좁으므로 전역 .stat-value(대표 숫자 크기)보다 한 단계 작게 쓴다 */
 .tile dd {
   margin: 2px 0 0;
   font-size: var(--font-size-lg);
@@ -375,15 +372,7 @@ watch(() => [props.periods, props.rows, props.forecast, props.viewStart], render
   font-variant-numeric: tabular-nums;
   color: var(--color-heading);
 }
-.tile.main dd {
-  color: var(--color-primary);
-}
-.unit {
-  margin-left: 2px;
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-  color: var(--color-text-muted);
-}
+/* .tile dd의 글자색이 전역 .up·.down보다 우선하므로 다시 적는다 */
 dd.up {
   color: var(--color-up);
 }
@@ -398,17 +387,12 @@ dd.flat {
   width: 100%;
   height: 420px;
 }
-.hint {
-  margin-top: 4px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
 @media (max-width: 479px) {
   .summary {
     grid-template-columns: 1fr;
   }
   .tile dd {
-    font-size: var(--font-size-md, 1rem);
+    font-size: var(--font-size-md);
   }
 }
 </style>

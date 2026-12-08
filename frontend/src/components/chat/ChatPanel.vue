@@ -119,10 +119,10 @@ function onKeydown(e) {
 </script>
 
 <template>
-  <aside class="chat-panel" aria-label="판매 상담 채팅">
+  <aside class="chat-panel card" aria-label="판매 상담 채팅">
     <header>
       <div>
-        <h2>판매 상담</h2>
+        <h2 class="card-title">판매 상담</h2>
         <p class="sub">예측·시세·과거 사례를 근거로 답해요</p>
       </div>
       <p v-if="remaining !== null" class="remaining" :class="{ none: remaining === 0 }">
@@ -137,7 +137,7 @@ function onKeydown(e) {
       <template v-for="(m, i) in messages" :key="i">
         <div v-if="m.role === 'user'" class="bubble user">{{ m.content }}</div>
         <article v-else class="bubble assistant" :aria-busy="m.state === 'streaming'">
-          <span v-if="m.intentLabel" class="intent">{{ m.intentLabel }}</span>
+          <span v-if="m.intentLabel" class="badge">{{ m.intentLabel }}</span>
           <LoadingSpinner v-if="m.status" size="sm" :label="m.status" />
           <p v-if="m.content" class="answer">
             <template v-for="(p, j) in splitAnswer(m.content)" :key="j">
@@ -180,7 +180,7 @@ function onKeydown(e) {
       </button>
     </form>
     <p v-if="formError" class="error" role="alert">{{ formError }}</p>
-    <RouterLink :to="{ name: 'chat' }" class="full">채팅 화면에서 크게 보기 →</RouterLink>
+    <RouterLink :to="{ name: 'chat' }" class="full more-link">채팅 화면에서 크게 보기 →</RouterLink>
   </aside>
 </template>
 
@@ -188,25 +188,15 @@ function onKeydown(e) {
 .chat-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
-  box-shadow: var(--shadow-card);
+  gap: var(--space-2);
 }
 header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--color-border);
-}
-h2 {
-  font-size: var(--font-size-md);
-  font-weight: 700;
-  color: var(--color-heading);
 }
 .sub,
 .remaining,
@@ -226,7 +216,7 @@ h2 {
 .log {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
   min-height: 240px;
   max-height: 520px;
   overflow-y: auto;
@@ -238,7 +228,7 @@ h2 {
 }
 .bubble {
   max-width: 92%;
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-3);
   border-radius: var(--radius-lg);
   font-size: var(--font-size-sm);
   line-height: 1.6;
@@ -255,15 +245,8 @@ h2 {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-1);
   background: var(--color-background-soft);
-}
-.intent {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--color-background-mute);
-  font-weight: 600;
-  color: var(--color-heading);
 }
 .answer-heading {
   font-weight: 700;
@@ -274,16 +257,16 @@ h2 {
   min-width: 1.4em;
   padding: 0 3px;
   margin: 0 1px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--color-background-mute);
   color: var(--color-primary);
   font-size: 0.75em;
-  font-weight: 600;
+  font-weight: 700;
   text-align: center;
 }
 .sources {
   width: 100%;
-  padding: 6px 0 0;
+  padding: var(--space-2) 0 0;
   border-top: 1px solid var(--color-border);
   list-style: none;
   white-space: normal;
@@ -297,12 +280,12 @@ h2 {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
 }
 .chips button {
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-hover);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-background);
   color: var(--color-text);
   font: inherit;
@@ -314,12 +297,12 @@ h2 {
 }
 .composer {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 textarea {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -330,7 +313,7 @@ textarea {
 }
 textarea:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 .send {
@@ -346,12 +329,9 @@ textarea:focus {
   cursor: not-allowed;
 }
 .error {
-  color: var(--color-danger);
   font-size: var(--font-size-sm);
 }
 .full {
   align-self: flex-end;
-  font-size: var(--font-size-sm);
-  color: var(--color-primary);
 }
 </style>

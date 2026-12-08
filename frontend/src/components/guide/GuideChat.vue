@@ -38,7 +38,7 @@ async function ask(topic) {
     <section v-if="open" id="guide-chat" class="window" role="dialog" aria-label="서비스 안내">
       <header>
         <div>
-          <h2>팜잇 안내</h2>
+          <h2 class="card-title">팜잇 안내</h2>
           <p class="sub">처음 오셨나요? 사용법을 알려 드려요</p>
         </div>
         <button type="button" class="close" aria-label="안내 닫기" @click="open = false">✕</button>
@@ -60,7 +60,7 @@ async function ask(topic) {
       <div class="chips">
         <button v-for="t in topics" :key="t.key" type="button" @click="ask(t)">{{ t.question }}</button>
       </div>
-      <RouterLink :to="{ name: 'chat' }" class="to-chat">다른 질문은 AI 챗봇에게 물어보기 →</RouterLink>
+      <RouterLink :to="{ name: 'chat' }" class="to-chat more-link">다른 질문은 AI 챗봇에게 물어보기 →</RouterLink>
     </section>
 
     <button
@@ -89,21 +89,21 @@ async function ask(topic) {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .tip {
   position: absolute;
   /* 버튼의 왼쪽 위 대각선(45도). 뾰족한 오른쪽 아래 모서리가 꼬리 노릇을 하며 버튼을 가리킨다 */
   right: calc(100% - 3px);
   bottom: calc(100% - 3px);
-  padding: 8px 14px;
-  border-radius: 16px 16px 4px 16px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
   background: var(--color-primary);
   color: var(--color-on-primary);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(90, 60, 20, 0.22);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
   /* 버튼 쪽 모서리에서 살짝 커지며 나타난다 */
   transform-origin: bottom right;
   transform: scale(0.85);
@@ -132,7 +132,7 @@ async function ask(topic) {
   background: var(--color-background-soft);
   color: var(--color-on-primary);
   font-size: var(--font-size-lg);
-  box-shadow: 0 4px 14px rgba(90, 60, 20, 0.3);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
   cursor: pointer;
 }
 .fab img {
@@ -159,34 +159,30 @@ async function ask(topic) {
 .window {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
   width: 340px;
   max-width: calc(100vw - 32px);
   max-height: min(560px, calc(100vh - 120px));
-  padding: 16px;
+  padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-background);
-  box-shadow: 0 8px 28px rgba(90, 60, 20, 0.18);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
 }
 header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--color-border);
-}
-h2 {
-  font-size: var(--font-size-md);
-  font-weight: 700;
 }
 .sub {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 .close {
-  padding: 2px 6px;
+  padding: 2px var(--space-2);
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -197,13 +193,13 @@ h2 {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 120px;
   overflow-y: auto;
 }
 .bubble {
   max-width: 90%;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-lg);
   font-size: var(--font-size-sm);
   line-height: 1.6;
@@ -220,24 +216,23 @@ h2 {
 .links {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 6px;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-1);
 }
-.links a,
-.to-chat {
+.links a {
   color: var(--color-primary);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
 }
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
 }
 .chips button {
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-hover);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-background);
   font-size: var(--font-size-sm);
   cursor: pointer;

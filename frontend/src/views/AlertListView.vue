@@ -61,7 +61,7 @@ const emptyText = computed(() => {
 
 <template>
   <section class="alert-list">
-    <h1>알림</h1>
+    <h1 class="page-title">알림</h1>
 
     <div class="filters">
       <div class="chips" role="radiogroup" aria-label="알림 유형">
@@ -81,8 +81,8 @@ const emptyText = computed(() => {
     </div>
 
     <LoadingSpinner v-if="loading && !rows.length" label="알림을 불러오는 중…" />
-    <div v-else-if="errorMessage && !rows.length" class="error-box" role="alert">
-      <p>{{ errorMessage }}</p>
+    <div v-else-if="errorMessage && !rows.length" class="state" role="alert">
+      <p class="error">{{ errorMessage }}</p>
       <BaseButton @click="load(true)">다시 시도</BaseButton>
     </div>
     <EmptyState
@@ -92,7 +92,7 @@ const emptyText = computed(() => {
     >
       <BaseButton v-if="hasMore" :disabled="loading" @click="load(false)">더 불러오기</BaseButton>
     </EmptyState>
-    <ul v-else class="list">
+    <ul v-else class="card list">
       <li v-for="a in visible" :key="a.id">
         <RouterLink :to="{ name: 'alert-detail', params: { id: a.id } }" class="row" :class="{ unread: !a.is_read }">
           <span class="dot" aria-hidden="true"></span>
@@ -119,35 +119,30 @@ const emptyText = computed(() => {
 </template>
 
 <style scoped>
-h1 {
-  margin-bottom: 16px;
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-}
 .filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 16px;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
 }
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
 }
 .chips label {
-  padding: 6px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
 .chips label.active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-heading);
+  border-color: var(--color-heading);
+  color: var(--color-background);
 }
 .chips label:has(input:focus-visible),
 .toggle:has(input:focus-visible) {
@@ -161,15 +156,14 @@ h1 {
 .toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
+/* 카드 모양은 전역 .card. 줄이 카드 끝까지 닿게 안쪽 여백만 없앤다 */
 .list {
   list-style: none;
   padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
   overflow: hidden;
 }
 .list li + li {
@@ -178,8 +172,8 @@ h1 {
 .row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 12px 16px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   color: var(--color-text);
   text-decoration: none;
 }
@@ -190,14 +184,14 @@ h1 {
   flex: none;
   width: 8px;
   height: 8px;
-  margin-top: 7px;
+  margin-top: var(--space-2);
   border-radius: 50%;
 }
 .row.unread .dot {
   background: var(--color-primary);
 }
 .row.unread .title {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 .body {
@@ -210,18 +204,13 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
-.badge {
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border-hover);
-  font-size: var(--font-size-sm);
-}
+/* 종류 배지는 전역 .badge. 기상특보(WARNING)만 위험 색 (전역 .badge--danger와 같은 토큰) */
 .badge.WARNING {
-  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 .title {
@@ -230,23 +219,6 @@ h1 {
 .more {
   display: flex;
   justify-content: center;
-  margin-top: 12px;
-}
-.error,
-.error-box p {
-  color: var(--color-danger);
-}
-.error-box {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+  margin-top: var(--space-3);
 }
 </style>

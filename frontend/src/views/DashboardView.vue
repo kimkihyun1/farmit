@@ -14,7 +14,7 @@ import SellNowTrial from '@/components/recommend/SellNowTrial.vue'
 import { useAlertStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentItemStore } from '@/stores/currentItem'
-import { BRIEFING_EMPTY_TEXT, buildBriefing } from '@/utils/briefing'
+import { BRIEFING_EMPTY_TEXT, buildBriefing, weeklyChange } from '@/utils/briefing'
 import { addDays, formatKstDateTime, mondayOf, todayKst } from '@/utils/dates'
 import { CASE_TYPES, alertTypeLabel, caseTypeLabel, formatPct, regionText } from '@/utils/alerts'
 import { CHAT_MAX_LENGTH, chatAskRoute } from '@/utils/chat'
@@ -322,37 +322,88 @@ function changeOf(row) {
   }
 }
 const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : null))
+
+// 숫자 줄 ①: 보여 줄 경매가가 있을 때만 (불러오는 중·수집 전·오류면 타일이 안내 문구를 보여 준다)
+const showLead = computed(
+  () => !!item.value && !realtimeLoading.value && !realtimeNotReady.value && !realtimeError.value && !!leadRow.value,
+)
+
+// 숫자 줄 ②: 이번 주 예측가가 가장 높은 시장. 없으면 타일이 이유를 한 줄로 보여 준다
+const forecastLead = computed(() =>
+  !forecastLoading.value && forecast.value?.meta.forecast_available ? (forecastSummary.value.top[0] ?? null) : null,
+)
+const forecastTileText = computed(() => {
+  if (!item.value) return noItemText
+  if (forecastNotReady.value) return forecastNotReady.value
+  if (forecastError.value) return '가격 예측을 불러오지 못했습니다.'
+  if (forecast.value && !forecast.value.meta.forecast_available) {
+    return forecast.value.meta.message || `${item.value.name}은(는) 아직 가격 예측을 제공하지 않습니다.`
+  }
+  return '이번 주 예측이 없습니다.'
+})
+
+// 숫자 줄 ③: 기준 시장의 주간 확정 평균가와 앞 주 대비 변화 (브리핑의 시세 조각과 같은 계산)
+const weekTile = computed(() => {
+  const change = weeklyLoading.value ? null : weeklyChange(weekly.value, todayKst())
+  if (!change) return null
+  const latest = weekly.value
+    .filter((r) => r.avg_price != null)
+    .sort((a, b) => a.period.localeCompare(b.period))
+    .at(-1)
+  return {
+    price: latest.avg_price,
+    pct: change.pct,
+    label: change.latestIsThisWeek ? '이번 주 평균가' : '지난주 평균가',
+    base: change.latestIsThisWeek ? '지난주' : '그 전주',
+  }
+})
+
+// 바로 하기: 회원은 회원 전용 화면으로, 비회원은 가입 없이 볼 수 있는 화면과 가입으로
+const quickActions = computed(() => {
+  const query = item.value ? { item_id: item.value.item_id } : {}
+  if (isGuest.value) {
+    return [
+      { label: '가격 통계 보기', hint: '시장별 가격 흐름', to: { name: 'prices', query } },
+      { label: '재배 정보 보기', hint: '이번 달 할 일과 작업 일정', to: { name: 'farming', query } },
+      { label: '무료로 가입하기', hint: '판매 추천·알림·AI 상담', to: { name: 'signup' } },
+    ]
+  }
+  return [
+    { label: '판매 추천 보기', hint: '언제, 어디에 팔지', to: { name: 'recommend', query } },
+    { label: '판매 기록 남기기', hint: '받은 가격을 시장 평균과 비교', to: { name: 'sales' } },
+    { label: '증상 진단하기', hint: '사진·증상으로 병해충 찾기', to: { name: 'diagnose' } },
+  ]
+})
 </script>
 
 <template>
   <LoadingSpinner v-if="!ready" label="불러오는 중…" />
   <section v-else class="dashboard">
+    <!-- 머리말: 화면 제목 + 오늘의 한 줄 브리핑 (K45, 조각을 누르면 해당 화면으로 간다) -->
     <header class="page-head">
-      <div>
-        <p class="eyebrow">{{ todayLabel }}</p>
-        <h1>오늘 한눈에 보기</h1>
+      <div class="head-main">
+        <h1 class="page-title">오늘 한눈에 보기</h1>
+        <p class="briefing" aria-live="polite">
+          <span class="muted">{{ todayLabel }}</span>
+          <span class="sr-only">오늘의 브리핑</span>
+          <span v-if="briefingLoading">오늘 상황을 정리하는 중…</span>
+          <span v-else-if="!briefing.length">{{ BRIEFING_EMPTY_TEXT }}</span>
+          <span v-else>
+            <template v-for="(p, i) in briefing" :key="p.key">
+              <RouterLink :to="p.to">{{ p.text }}</RouterLink>{{ i < briefing.length - 1 ? ', ' : '.' }}
+            </template>
+          </span>
+        </p>
       </div>
-      <label v-if="items.length" class="item-select">
-        품목
-        <ItemSelect v-model="itemId" :items="items" />
-      </label>
+      <div class="head-side">
+        <label v-if="items.length" class="item-select">
+          품목
+          <ItemSelect v-model="itemId" :items="items" />
+        </label>
+        <!-- 내 위치의 현재 날씨(회원)와 현재 시각 (REQ-HOM-002) -->
+        <NowWeather :member="!isGuest" />
+      </div>
     </header>
-
-    <!-- 오늘의 한 줄 브리핑 (K45): 조각을 누르면 해당 화면으로 간다 -->
-    <div class="briefing">
-      <p class="briefing-text" aria-live="polite">
-        <span class="briefing-label">오늘의 브리핑</span>
-        <span v-if="briefingLoading" class="muted">오늘 상황을 정리하는 중…</span>
-        <span v-else-if="!briefing.length" class="muted">{{ BRIEFING_EMPTY_TEXT }}</span>
-        <span v-else>
-          <template v-for="(p, i) in briefing" :key="p.key">
-            <RouterLink :to="p.to">{{ p.text }}</RouterLink>{{ i < briefing.length - 1 ? ', ' : '.' }}
-          </template>
-        </span>
-      </p>
-      <!-- 오른쪽: 내 위치의 현재 날씨(회원)와 현재 시각 (REQ-HOM-002) -->
-      <NowWeather :member="!isGuest" />
-    </div>
 
     <!-- 비회원: 가입하면 무엇이 더 되는지 한 번만 안내한다 (채팅 입력창 자리) -->
     <div v-if="isGuest" class="onboarding">
@@ -375,100 +426,229 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
       <BaseButton :to="{ name: 'mypage' }" variant="primary">관심 품목 등록</BaseButton>
     </div>
 
-    <!-- 비회원 "지금 팔면" 체험: 가입 전에 품목·물량만으로 시장별 실수령액을 본다 (REQ-REC-007) -->
-    <SellNowTrial v-if="isGuest && item" :item-id="item.item_id" :item-name="item.name" />
-
-    <!-- ⑥ 채팅 입력창: 보내면 채팅 화면으로 가서 질문 칸을 채운다 (실제 전송은 채팅 화면에서) -->
-    <form v-if="!isGuest" class="ask" @submit.prevent="goChat">
-      <label for="dashboard-chat" class="ask-label">AI 농사 도우미에게 물어보기</label>
-      <div class="ask-row">
-        <textarea
-          id="dashboard-chat"
-          v-model="chatText"
-          rows="1"
-          :maxlength="CHAT_MAX_LENGTH"
-          placeholder="예: 사과 잎에 갈색 반점이 생겼어요"
-          @keydown="onChatKeydown"
-        ></textarea>
-        <BaseButton type="submit" variant="primary" :disabled="!chatText.trim()">질문하기</BaseButton>
-      </div>
-      <p class="ask-meta">
-        <RouterLink :to="{ name: 'chat' }">채팅 열기</RouterLink>
-        <template v-if="chatRemaining != null"> · 오늘 남은 질문 {{ chatRemaining }}회</template>
-      </p>
-    </form>
-
-    <div class="grid">
-      <!-- ① 관심 품목 오늘 경매가: 첫 시장을 크게, 나머지는 아래 작은 칸으로 -->
-      <article class="card hero">
-        <header class="card-head">
-          <div class="head-title">
-            <h2>오늘 경매가</h2>
-            <span v-if="leadRow && !realtimeLoading" class="head-meta">
-              확정 전<InfoTip term="confirmed" />
-              <template v-if="collectedAt"> · 마지막 수집 {{ formatKstDateTime(collectedAt) }}</template>
-            </span>
-          </div>
-          <RouterLink v-if="item" :to="{ name: 'prices', query: { item_id: item.item_id } }" class="more">
-            {{ leadRow && realtime.hidden ? `거래 시장 ${tradedCount}곳 모두 보기 ›` : '가격 보기 ›' }}
-          </RouterLink>
-        </header>
-        <p v-if="!item" class="state muted">{{ noItemText }}</p>
-        <LoadingSpinner v-else-if="realtimeLoading" size="sm" label="오늘 경매가를 불러오는 중…" />
-        <p v-else-if="realtimeNotReady" class="state muted">
-          {{ realtimeNotReady }} 경매는 보통 새벽부터 오전 11시쯤까지 열립니다.
-        </p>
-        <div v-else-if="realtimeError" class="state">
-          <p class="error">오늘 경매가를 불러오지 못했습니다.</p>
-          <BaseButton @click="loadRealtime">다시 시도</BaseButton>
-        </div>
-        <p v-else-if="!leadRow" class="state muted">오늘 경매가가 없습니다.</p>
-        <template v-else>
-          <div class="lead">
-            <p class="lead-label">
-              {{ item.name }} · {{ leadRow.market_name }}
-              <span class="reason">{{ LEAD_REASON[realtime.leadReason] }}</span>
+    <!-- 핵심 숫자 줄: 오늘 경매가 · 이번 주 예측 · 주간 평균가를 한 패널에 나란히 (자세한 내용은 아래 카드와 각 화면) -->
+    <section class="panel prices">
+      <header class="panel-head">
+        <h2 class="panel-title">{{ item ? `${item.name} 가격` : '가격' }}</h2>
+        <RouterLink v-if="item" :to="{ name: 'prices', query: { item_id: item.item_id } }" class="more-link">
+          {{ showLead && realtime.hidden ? `거래 시장 ${tradedCount}곳 모두 보기 ›` : '가격 보기 ›' }}
+        </RouterLink>
+      </header>
+      <div class="stat-row">
+        <!-- ① 오늘 경매가: 대표 시장 한 곳 (관심 시장 → 내 지역 → 거래량 1위) -->
+        <div class="card tile">
+          <template v-if="showLead">
+            <p class="stat-label">
+              오늘 경매가 · {{ leadRow.market_name }}
+              <span class="badge">{{ LEAD_REASON[realtime.leadReason] }}</span>
               <span class="status" :class="realtimeState(leadRow)">{{ realtimeStatusText(leadRow) }}</span>
             </p>
-            <p class="lead-price num">
-              {{ formatWon(leadRow.avg_price) }}<span class="unit">/kg</span>
-              <span v-if="leadChange" class="lead-change" :class="leadChange.cls">
-                {{ leadChange.text }}<span class="change-base">직전 거래일({{ leadChange.date }}) 확정가 대비</span>
-              </span>
+            <p class="tile-value">
+              <span class="stat-value">{{ formatWon(leadRow.avg_price) }}<span class="stat-unit">/kg</span></span>
+              <span v-if="leadChange" class="badge" :class="leadChange.cls">{{ leadChange.text }}</span>
             </p>
+            <p v-if="leadChange" class="stat-meta">직전 거래일({{ leadChange.date }}) 확정가 대비</p>
             <!-- 평균만으로는 알 수 없는 가격 폭과 거래 규모 -->
-            <p class="lead-detail">
+            <p class="stat-meta">
               <template v-if="leadRow.min_price != null && leadRow.max_price != null">
                 최저 {{ formatWon(leadRow.min_price) }} ~ 최고 {{ formatWon(leadRow.max_price) }} ·
               </template>
               {{ formatKg(leadRow.volume_kg) }} · {{ leadRow.trade_count }}건 거래
             </p>
-          </div>
-          <ul v-if="otherRows.length" class="market-grid">
-            <li
-              v-for="r in otherRows"
-              :key="r.market_id"
-              :class="{ active: realtimeState(r) === 'active', dim: anyActive && realtimeState(r) !== 'active' }"
-            >
-              <span class="market">{{ r.market_name }}</span>
-              <span class="num price">
-                {{ formatWon(r.avg_price) }}
-                <span v-if="changeOf(r)" class="tile-change" :class="changeOf(r).cls">{{ changeOf(r).short }}</span>
+            <p class="stat-meta">
+              확정 전<InfoTip term="confirmed" />
+              <template v-if="collectedAt"> · 마지막 수집 {{ formatKstDateTime(collectedAt) }}</template>
+            </p>
+          </template>
+          <template v-else>
+            <p class="stat-label">오늘 경매가</p>
+            <p v-if="!item" class="stat-meta">{{ noItemText }}</p>
+            <LoadingSpinner v-else-if="realtimeLoading" size="sm" label="오늘 경매가를 불러오는 중…" />
+            <p v-else-if="realtimeNotReady" class="stat-meta">
+              {{ realtimeNotReady }} 경매는 보통 새벽부터 오전 11시쯤까지 열립니다.
+            </p>
+            <div v-else-if="realtimeError" class="state">
+              <p class="error">오늘 경매가를 불러오지 못했습니다.</p>
+              <BaseButton @click="loadRealtime">다시 시도</BaseButton>
+            </div>
+            <p v-else class="stat-meta">오늘 경매가가 없습니다.</p>
+          </template>
+        </div>
+
+        <!-- 이번 주 예측: 예측가가 가장 높은 시장 한 곳 (순위는 아래 카드) -->
+        <div class="card tile">
+          <p class="stat-label">
+            이번 주 예측<template v-if="forecastLead"> · {{ forecastLead.market_name }}</template>
+          </p>
+          <template v-if="forecastLead">
+            <p class="tile-value">
+              <span class="stat-value">{{ formatWon(forecastLead.pred_price) }}<span class="stat-unit">/kg</span></span>
+              <span class="badge" :class="trendClass(forecastLead.change_pct)">{{ formatPct(forecastLead.change_pct) }}</span>
+            </p>
+            <p class="stat-meta">지난주 대비 · 예측가가 가장 높은 시장</p>
+            <p class="stat-meta">
+              예상 범위 {{ formatWon(forecastLead.lower80) }}~{{ formatWon(forecastLead.upper80) }}<InfoTip term="range80" />
+            </p>
+          </template>
+          <LoadingSpinner v-else-if="forecastLoading" size="sm" label="가격 예측을 불러오는 중…" />
+          <p v-else class="stat-meta">{{ forecastTileText }}</p>
+        </div>
+
+        <!-- 주간 평균가: 기준 시장의 확정 평균가와 앞 주 대비 변화 (브리핑과 같은 값) -->
+        <div class="card tile">
+          <p class="stat-label">
+            {{ weekTile ? weekTile.label : '주간 평균가' }}<template v-if="refMarket"> · {{ refMarket.name }}</template>
+          </p>
+          <template v-if="weekTile">
+            <p class="tile-value">
+              <span class="stat-value">{{ formatWon(weekTile.price) }}<span class="stat-unit">/kg</span></span>
+              <span class="badge" :class="trendClass(weekTile.pct)">{{ formatPct(weekTile.pct) }}</span>
+            </p>
+            <p class="stat-meta">{{ weekTile.base }} 대비 · 확정 가격<InfoTip term="confirmed" /></p>
+          </template>
+          <LoadingSpinner v-else-if="weeklyLoading" size="sm" label="주간 가격을 불러오는 중…" />
+          <p v-else class="stat-meta">견줄 주간 확정 가격이 아직 없습니다.</p>
+        </div>
+      </div>
+
+      <!-- 오늘 경매가의 다른 시장 (거래량 순) -->
+      <template v-if="showLead && otherRows.length">
+        <ul class="market-grid">
+          <li
+            v-for="r in otherRows"
+            :key="r.market_id"
+            class="card"
+            :class="{ dim: anyActive && realtimeState(r) !== 'active' }"
+          >
+            <span class="stat-label">{{ r.market_name }}</span>
+            <span class="tile-price">
+              {{ formatWon(r.avg_price) }}
+              <span v-if="changeOf(r)" class="badge" :class="changeOf(r).cls">{{ changeOf(r).short }}</span>
+            </span>
+            <span class="status" :class="realtimeState(r)">{{ realtimeStatusText(r) }}</span>
+          </li>
+        </ul>
+        <p class="panel-note">
+          {{ realtime.hidden ? `오늘 경매가는 거래량이 많은 시장 ${realtime.rows.length}곳의 평균가(원/kg)입니다.` : '오늘 경매가는 시장별 평균가(원/kg)입니다.' }}
+        </p>
+      </template>
+    </section>
+
+    <div class="grid">
+      <!-- ③ 안 읽은 알림 (비회원: 가입 안내) -->
+      <article v-if="isGuest" class="card">
+        <header class="card-head">
+          <h2 class="card-title">날씨·사건 알림</h2>
+        </header>
+        <div class="state">
+          <p class="muted">
+            내 지역 기상특보, 수입량 급증, 병해충 증가를 알려 드립니다. 지역과 품목을 알아야 해서 가입한 뒤에 받을 수
+            있습니다.
+          </p>
+          <BaseButton :to="{ name: 'signup' }">가입하고 알림 받기</BaseButton>
+        </div>
+      </article>
+      <article v-else class="card">
+        <header class="card-head">
+          <h2 class="card-title">
+            안 읽은 알림
+            <span v-if="alertsTotal" class="count">{{ alertsTotal }}</span>
+          </h2>
+          <RouterLink :to="{ name: 'alerts' }" class="more-link">전체 보기 ›</RouterLink>
+        </header>
+        <LoadingSpinner v-if="alertsLoading" size="sm" label="알림을 불러오는 중…" />
+        <div v-else-if="alertsError" class="state">
+          <p class="error">알림을 불러오지 못했습니다.</p>
+          <BaseButton @click="loadAlerts">다시 시도</BaseButton>
+        </div>
+        <p v-else-if="!alerts.length" class="state muted">안 읽은 알림이 없습니다.</p>
+        <ul v-else class="alerts">
+          <li v-for="a in alerts" :key="a.id">
+            <RouterLink :to="{ name: 'alert-detail', params: { id: a.id } }" class="alert">
+              <span class="meta">
+                <span class="badge" :class="{ 'badge--danger': a.event_type === 'WARNING' }">{{ alertTypeLabel(a.event_type) }}</span>
+                {{ regionText(a) }} · {{ formatKstDateTime(a.occurred_at) }}
               </span>
-              <span class="status" :class="realtimeState(r)">{{ realtimeStatusText(r) }}</span>
+              <span class="title">{{ a.title }}</span>
+            </RouterLink>
+          </li>
+        </ul>
+      </article>
+
+      <!-- ④ 이번 달 할 일 -->
+      <article class="card">
+        <header class="card-head">
+          <h2 class="card-title">{{ monthly?.data?.month ? `${monthly.data.month}월` : '이번 달' }} 할 일</h2>
+          <RouterLink v-if="item" :to="{ name: 'farming', query: { item_id: item.item_id } }" class="more-link">
+            재배 정보 ›
+          </RouterLink>
+        </header>
+        <p v-if="!item" class="state muted">{{ noItemText }}</p>
+        <LoadingSpinner v-else-if="monthlyLoading" size="sm" label="이번 달 할 일을 불러오는 중…" />
+        <div v-else-if="monthlyError" class="state">
+          <p class="error">이번 달 할 일을 불러오지 못했습니다.</p>
+          <BaseButton @click="loadMonthly">다시 시도</BaseButton>
+        </div>
+        <p v-else-if="monthly && !monthly.data.available" class="state muted">
+          {{ monthly.meta.message || `${item.name}은(는) 농작업 일정이 없습니다.` }}
+        </p>
+        <template v-else-if="monthly">
+          <p v-if="!monthlySummary.tasks.length" class="state muted">이번 달에 새로 하거나 이어 할 농작업이 없습니다.</p>
+          <ul v-else class="tasks">
+            <li v-for="t in monthlySummary.tasks" :key="`${t.tag}-${t.task}`">
+              <span class="badge" :class="{ 'badge--primary': t.tag === '시작' }">{{ t.tag }}</span>
+              <span class="task">{{ t.task }}</span>
+              <span class="period">{{ t.period }}</span>
             </li>
           </ul>
-          <p class="notice">
-            {{ realtime.hidden ? `거래량이 많은 시장 ${realtime.rows.length}곳의 평균가(원/kg)입니다.` : '시장별 평균가(원/kg)입니다.' }}
+          <p v-if="monthlySummary.hidden" class="more-count muted">외 {{ monthlySummary.hidden }}개</p>
+          <p v-for="c in monthlySummary.cautions" :key="c.task" class="callout callout--danger">
+            주의: {{ c.task }} ({{ c.period }})
           </p>
+          <p class="footnote">출처: {{ monthly.meta.source }}</p>
         </template>
+      </article>
+
+      <!-- 바로 하기: 자주 가는 화면으로 한 번에 + ⑥ 채팅 입력창 (회원) -->
+      <article class="card">
+        <header class="card-head">
+          <h2 class="card-title">바로 하기</h2>
+        </header>
+        <ul class="actions">
+          <li v-for="a in quickActions" :key="a.label">
+            <RouterLink :to="a.to" class="action">
+              <span class="action-label">{{ a.label }}</span>
+              <span class="action-hint">{{ a.hint }}</span>
+              <span class="action-arrow" aria-hidden="true">›</span>
+            </RouterLink>
+          </li>
+        </ul>
+        <!-- ⑥ 채팅 입력창: 보내면 채팅 화면으로 가서 질문 칸을 채운다 (실제 전송은 채팅 화면에서) -->
+        <form v-if="!isGuest" class="ask" @submit.prevent="goChat">
+          <label for="dashboard-chat" class="ask-label">AI 농사 도우미에게 물어보기</label>
+          <div class="ask-row">
+            <textarea
+              id="dashboard-chat"
+              v-model="chatText"
+              rows="1"
+              :maxlength="CHAT_MAX_LENGTH"
+              placeholder="예: 사과 잎에 갈색 반점이 생겼어요"
+              @keydown="onChatKeydown"
+            ></textarea>
+            <BaseButton type="submit" variant="primary" :disabled="!chatText.trim()">질문하기</BaseButton>
+          </div>
+          <p class="ask-meta">
+            <RouterLink :to="{ name: 'chat' }">채팅 열기</RouterLink>
+            <template v-if="chatRemaining != null"> · 오늘 남은 질문 {{ chatRemaining }}회</template>
+          </p>
+        </form>
       </article>
 
       <!-- ② 이번 주 예측 (K13): 이번 주 예측가가 높은 시장 3곳 -->
       <article class="card">
         <header class="card-head">
-          <h2>이번 주 예측</h2>
-          <RouterLink v-if="item && !isGuest" :to="{ name: 'recommend', query: { item_id: item.item_id } }" class="more">
+          <h2 class="card-title">이번 주 예측</h2>
+          <RouterLink v-if="item && !isGuest" :to="{ name: 'recommend', query: { item_id: item.item_id } }" class="more-link">
             판매 추천 ›
           </RouterLink>
         </header>
@@ -496,94 +676,20 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
               <span class="num change" :class="trendClass(r.change_pct)">{{ formatPct(r.change_pct) }}</span>
             </li>
           </ol>
-          <p v-if="forecastSummary.holidayNotice" class="caution">{{ forecastSummary.holidayNotice }}</p>
-          <p v-if="forecast.meta.is_stale" class="caution">이번 주 예측이 아직 갱신되지 않아 지난 예측을 보여 드립니다.</p>
-          <p class="notice">
+          <p v-if="forecastSummary.holidayNotice" class="callout callout--danger">{{ forecastSummary.holidayNotice }}</p>
+          <p v-if="forecast.meta.is_stale" class="callout callout--danger">이번 주 예측이 아직 갱신되지 않아 지난 예측을 보여 드립니다.</p>
+          <p class="footnote">
             원/kg, {{ forecast.meta.base_week }} 주 예측, 변화율은 지난주 대비. 예측은 참고용이며 실제 가격과 다를 수
             있습니다.
           </p>
         </template>
       </article>
 
-      <!-- ③ 안 읽은 알림 (비회원: 가입 안내) -->
-      <article v-if="isGuest" class="card">
-        <header class="card-head">
-          <h2>날씨·사건 알림</h2>
-        </header>
-        <div class="state">
-          <p class="muted">
-            내 지역 기상특보, 수입량 급증, 병해충 증가를 알려 드립니다. 지역과 품목을 알아야 해서 가입한 뒤에 받을 수
-            있습니다.
-          </p>
-          <BaseButton :to="{ name: 'signup' }">가입하고 알림 받기</BaseButton>
-        </div>
-      </article>
-      <article v-else class="card">
-        <header class="card-head">
-          <h2>
-            안 읽은 알림
-            <span v-if="alertsTotal" class="count">{{ alertsTotal }}</span>
-          </h2>
-          <RouterLink :to="{ name: 'alerts' }" class="more">전체 보기 ›</RouterLink>
-        </header>
-        <LoadingSpinner v-if="alertsLoading" size="sm" label="알림을 불러오는 중…" />
-        <div v-else-if="alertsError" class="state">
-          <p class="error">알림을 불러오지 못했습니다.</p>
-          <BaseButton @click="loadAlerts">다시 시도</BaseButton>
-        </div>
-        <p v-else-if="!alerts.length" class="state muted">안 읽은 알림이 없습니다.</p>
-        <ul v-else class="alerts">
-          <li v-for="a in alerts" :key="a.id">
-            <RouterLink :to="{ name: 'alert-detail', params: { id: a.id } }" class="alert">
-              <span class="meta">
-                <span class="badge" :class="a.event_type">{{ alertTypeLabel(a.event_type) }}</span>
-                {{ regionText(a) }} · {{ formatKstDateTime(a.occurred_at) }}
-              </span>
-              <span class="title">{{ a.title }}</span>
-            </RouterLink>
-          </li>
-        </ul>
-      </article>
-
-      <!-- ④ 이번 달 할 일 -->
-      <article class="card">
-        <header class="card-head">
-          <h2>{{ monthly?.data?.month ? `${monthly.data.month}월` : '이번 달' }} 할 일</h2>
-          <RouterLink v-if="item" :to="{ name: 'farming', query: { item_id: item.item_id } }" class="more">
-            재배 정보 ›
-          </RouterLink>
-        </header>
-        <p v-if="!item" class="state muted">{{ noItemText }}</p>
-        <LoadingSpinner v-else-if="monthlyLoading" size="sm" label="이번 달 할 일을 불러오는 중…" />
-        <div v-else-if="monthlyError" class="state">
-          <p class="error">이번 달 할 일을 불러오지 못했습니다.</p>
-          <BaseButton @click="loadMonthly">다시 시도</BaseButton>
-        </div>
-        <p v-else-if="monthly && !monthly.data.available" class="state muted">
-          {{ monthly.meta.message || `${item.name}은(는) 농작업 일정이 없습니다.` }}
-        </p>
-        <template v-else-if="monthly">
-          <p v-if="!monthlySummary.tasks.length" class="state muted">이번 달에 새로 하거나 이어 할 농작업이 없습니다.</p>
-          <ul v-else class="tasks">
-            <li v-for="t in monthlySummary.tasks" :key="`${t.tag}-${t.task}`">
-              <span class="tag" :class="{ start: t.tag === '시작' }">{{ t.tag }}</span>
-              <span class="task">{{ t.task }}</span>
-              <span class="period">{{ t.period }}</span>
-            </li>
-          </ul>
-          <p v-if="monthlySummary.hidden" class="more-count muted">외 {{ monthlySummary.hidden }}개</p>
-          <p v-for="c in monthlySummary.cautions" :key="c.task" class="caution">
-            주의: {{ c.task }} ({{ c.period }})
-          </p>
-          <p class="notice">출처: {{ monthly.meta.source }}</p>
-        </template>
-      </article>
-
       <!-- ④-2 이번 주 농사 정보 -->
       <article class="card">
         <header class="card-head">
-          <h2>이번 주 농사 정보</h2>
-          <RouterLink :to="{ name: 'farming', query: { item_id: item?.item_id, tab: 'weekly' } }" class="more">
+          <h2 class="card-title">이번 주 농사 정보</h2>
+          <RouterLink :to="{ name: 'farming', query: { item_id: item?.item_id, tab: 'weekly' } }" class="more-link">
             전체 보기 ›
           </RouterLink>
         </header>
@@ -597,7 +703,7 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
         </p>
         <template v-else-if="farmWeek">
           <p class="farm-week-head">
-            <span v-if="farmWeekSummary.section" class="tag start">{{ farmWeekSummary.section }}</span>
+            <span v-if="farmWeekSummary.section" class="badge badge--primary">{{ farmWeekSummary.section }}</span>
             <span class="muted">{{ farmWeekPeriod || farmWeek.data.title }}</span>
           </p>
           <p v-if="!farmWeekSummary.section" class="state muted">요약을 읽지 못했습니다. 원문에서 확인해 주세요.</p>
@@ -607,7 +713,7 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
             </li>
           </ul>
           <p v-if="farmWeekSummary.hidden" class="more-count muted">외 {{ farmWeekSummary.hidden }}개</p>
-          <p class="notice">
+          <p class="footnote">
             출처: {{ farmWeek.meta.source }}
             <a v-if="farmWeek.data.url" :href="farmWeek.data.url" target="_blank" rel="noopener noreferrer">원문 보기(PDF)</a>
           </p>
@@ -617,8 +723,8 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
       <!-- ⑤ 특수 상황 과거 사례 요약 -->
       <article class="card">
         <header class="card-head">
-          <h2>날씨·사건 뒤 가격<InfoTip term="event" /></h2>
-          <RouterLink v-if="item" :to="{ name: 'cases', query: { item_id: item.item_id } }" class="more">
+          <h2 class="card-title">날씨·사건 뒤 가격<InfoTip term="event" /></h2>
+          <RouterLink v-if="item" :to="{ name: 'cases', query: { item_id: item.item_id } }" class="more-link">
             자세히 ›
           </RouterLink>
         </header>
@@ -650,123 +756,105 @@ const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : nul
               </tr>
             </tbody>
           </table>
-          <p class="notice">{{ caseMeta.notice }}</p>
+          <p class="footnote">{{ caseMeta.notice }}</p>
         </template>
       </article>
     </div>
+
+    <!-- 비회원 "지금 팔면" 체험: 가입 전에 품목·물량만으로 시장별 실수령액을 본다 (REQ-REC-007) -->
+    <SellNowTrial v-if="isGuest && item" :item-id="item.item_id" :item-name="item.name" />
   </section>
 </template>
 
 <style scoped>
-/* 머리말: 날짜 + 제목, 오른쪽에 품목 선택 */
+/* 공통 모양(카드·패널·배지·숫자 타일·각주)은 assets/ui.css. 여기에는 이 화면의 배치만 둔다 */
+
+/* 머리말: 왼쪽 제목 + 브리핑(날짜로 시작), 오른쪽 품목 선택 + 날씨 */
 .page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 20px;
+  align-items: flex-start;
+  gap: var(--space-4) var(--space-5);
 }
-.eyebrow {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-h1 {
-  font-size: 1.75rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.3;
-}
-/* 품목 고르기 */
-.item-select {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.head-main {
+  flex: 1 1 420px;
   min-width: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
 }
-/* 오늘의 한 줄 브리핑: 카드보다 가볍게, 왼쪽 선으로만 구분한다 */
 .briefing {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 24px;
-  margin-bottom: 16px;
-  padding: 12px 18px;
-  border-left: 4px solid var(--color-primary);
-  border-radius: var(--radius);
-  background: var(--color-background);
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  line-height: 1.6;
-  color: var(--color-heading);
+  margin-top: var(--space-1);
   overflow-wrap: anywhere;
 }
-.briefing-text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1 1 320px;
-  min-width: 0;
-}
-.briefing-label {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-primary);
-}
 .briefing .muted {
-  font-weight: 400;
+  margin-right: var(--space-2);
 }
+/* 브리핑 조각은 링크지만 문장처럼 읽히게 밑줄만 옅게 */
 .briefing a {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: var(--color-border-hover);
-  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 .briefing a:hover {
-  color: var(--color-primary);
+  color: var(--color-heading);
   text-decoration-color: currentColor;
 }
+.head-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.item-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* 가입·관심 품목 안내: 흰 면 한 줄. 강조색은 버튼 하나에만 쓴다 */
 .onboarding {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-  padding: 18px 22px;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-lg);
-  background: var(--color-primary-soft);
+  background: var(--color-background);
 }
 .onboarding-title {
   font-weight: 700;
   color: var(--color-heading);
 }
+.onboarding p a {
+  color: var(--color-primary);
+}
 
-/* 채팅 입력: 검색창처럼 넓게 한 줄 */
+/* 채팅 입력: '바로 하기' 카드 아래쪽, 가는 선으로만 나눈다 */
 .ask {
-  margin-bottom: 16px;
-  padding: 18px 22px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
-  box-shadow: var(--shadow-card);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
 .ask-label {
   display: block;
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-heading);
 }
 .ask-row {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 .ask-row textarea {
   flex: 1;
   min-width: 0;
   min-height: 44px;
-  padding: 10px 14px;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -775,7 +863,7 @@ h1 {
 }
 .ask-row textarea:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   background: var(--color-background);
   box-shadow: var(--focus-ring);
 }
@@ -783,35 +871,99 @@ h1 {
   min-height: 44px;
 }
 .ask-meta {
-  margin-top: 8px;
-  font-size: var(--font-size-sm);
+  margin-top: var(--space-2);
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 .ask-meta a {
   color: var(--color-text-muted);
 }
 
-/* 카드 격자: PC 3칸(경매가 카드는 2칸), 태블릿 2칸, 모바일 1칸 */
+/* 핵심 숫자 줄: PC 3칸, 좁으면 1칸. 화면에서 가장 먼저 읽히는 곳 */
+.prices {
+  margin-bottom: var(--space-4);
+}
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+/* 큰 숫자 옆에 증감 배지를 같은 줄에 */
+.tile-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.market-grid {
+  display: grid;
+  /* auto-fit: 칸 수가 적어도 패널 폭을 꽉 채운다 */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.market-grid li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+/* 경매 중인 시장이 있는 동안 끝난 시장은 한 단계 흐리게 */
+.market-grid li.dim {
+  opacity: 0.7;
+}
+.tile-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-heading);
+}
+.panel-note {
+  margin-top: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.status {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+/* 최근 1시간 안에 낙찰이 있으면(경매 중) 초록 점 */
+.status.active {
+  font-weight: 700;
+  color: var(--color-heading);
+}
+.status.active::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-1);
+  border-radius: 50%;
+  background: var(--color-primary);
+  vertical-align: middle;
+}
+
+/* 카드 격자: PC 3칸, 태블릿 2칸, 모바일 1칸. 첫 줄은 오늘 할 일(알림·농작업·바로 하기), 둘째 줄은 자세히 */
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
 }
-.hero {
-  grid-column: span 2;
-  /* 주인공 카드: 위쪽에 벼 금색을 옅게 깔아 들판 느낌을 준다 */
-  background: linear-gradient(180deg, var(--color-accent-soft) 0%, var(--color-background) 70%);
-}
-/* 큰 카드가 비어 있을 때(수집 전·오류) 안내를 가운데로 모아 빈 공간이 어색하지 않게 */
-.hero > .state {
-  flex: 1;
-  justify-content: center;
-  align-items: center;
-  min-height: 160px;
-  padding: 16px;
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-  text-align: center;
+/* 각주가 카드 바닥에 붙도록 카드 안을 세로로 쌓는다 */
+.grid > .card {
+  display: flex;
+  flex-direction: column;
 }
 @media (max-width: 1023px) {
   .grid {
@@ -819,239 +971,107 @@ h1 {
   }
 }
 @media (max-width: 699px) {
-  .grid {
+  .grid,
+  .stat-row {
     grid-template-columns: minmax(0, 1fr);
   }
-  .hero {
-    grid-column: auto;
-  }
-  .page-head,
   .onboarding {
     flex-direction: column;
     align-items: flex-start;
   }
-  /* 좁은 화면에서는 입력칸을 한 줄 전체로 쓰고 버튼은 아래로 */
-  .ask-row {
-    flex-direction: column;
-  }
-  h1 {
-    font-size: 1.5rem;
+  .head-side {
+    align-items: flex-start;
   }
 }
-.card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 20px 22px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
-  box-shadow: var(--shadow-card);
+
+/* 바로 하기: 한 줄에 할 일 이름 + 짧은 설명 + 화살표 */
+.actions {
+  padding: 0;
+  margin-bottom: var(--space-3);
+  list-style: none;
 }
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 14px;
+.actions li + li {
+  border-top: 1px solid var(--color-border);
 }
-h2 {
-  display: flex;
+.action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
   align-items: center;
-  gap: 6px;
-  font-size: 1.05rem;
+  padding: var(--space-2) 0;
+  color: var(--color-text);
+  text-decoration: none;
+}
+.action-label {
   font-weight: 700;
   color: var(--color-heading);
 }
+.action-hint {
+  grid-column: 1;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.action-arrow {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: var(--color-text-muted);
+}
+.action:hover .action-label,
+.action:hover .action-arrow {
+  color: var(--color-primary);
+}
+
+/* 안 읽은 알림 수 */
 .count {
   min-width: 20px;
-  padding: 0 6px;
-  border-radius: 999px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
   background: var(--color-danger);
   color: var(--color-on-danger);
-  font-size: 0.75rem;
+  font-size: var(--font-size-xs);
   line-height: 20px;
   text-align: center;
 }
-.more {
-  flex: none;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  text-decoration: none;
-}
-.more:hover {
-  color: var(--color-primary);
-}
-.state {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.muted {
-  color: var(--color-text-muted);
-}
-.error {
-  color: var(--color-danger);
-}
-.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.up {
-  color: var(--color-up);
-}
-.down {
-  color: var(--color-down);
-}
 
-/* ① 대표 숫자 */
-.lead-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-.lead-price {
-  margin-top: 2px;
-  text-align: left;
-  font-size: var(--font-size-2xl);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
-  color: var(--color-heading);
-}
-/* 대표 가격 옆 등락: 오르면 빨강·내리면 파랑 (.up/.down) */
-.lead-change {
-  margin-left: 12px;
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-.change-base {
-  margin-left: 6px;
-  font-size: 0.78rem;
-  font-weight: 400;
-  color: var(--color-text-muted);
-}
-.tile-change {
-  margin-left: 6px;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-/* 이 시장을 크게 보여 주는 이유 */
-.reason {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--color-background-soft);
-  font-size: 0.75rem;
-}
-.lead-detail {
-  margin-top: 4px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-.head-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-}
-.head-meta {
-  font-size: 0.78rem;
-  color: var(--color-text-muted);
-}
-.unit {
-  margin-left: 4px;
-  font-size: var(--font-size-md);
-  font-weight: 500;
-  color: var(--color-text-muted);
-}
-.market-grid {
-  display: grid;
-  /* auto-fit: 칸 수가 적어도 카드 폭을 꽉 채운다 */
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-  margin-top: 16px;
+/* 카드 안 목록은 테두리 상자 대신 가는 선으로만 나눈다 */
+.rank,
+.alerts,
+.tasks,
+.farm-week {
   padding: 0;
   list-style: none;
 }
-.market-grid li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-}
-/* 경매 중인 시장은 테두리로 강조하고, 그동안 끝난 시장은 한 단계 흐리게 */
-.market-grid li.active {
-  border-color: var(--color-primary);
-}
-.market-grid li.dim {
-  opacity: 0.7;
-}
-.market-grid .price {
-  text-align: left;
-  font-weight: 700;
-  color: var(--color-heading);
-}
-.market {
-  font-weight: 600;
-  color: var(--color-heading);
-}
-.market-grid .market {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--color-text-muted);
-}
-.status {
-  font-size: 0.78rem;
-  color: var(--color-text-muted);
-}
-/* 최근 1시간 안에 낙찰이 있으면(경매 중) 초록 점 */
-.status.active {
-  color: var(--color-primary);
-  font-weight: 600;
-}
-.status.active::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: middle;
+.rank li + li,
+.alerts li + li,
+.tasks li + li,
+.farm-week li + li {
+  border-top: 1px solid var(--color-border);
 }
 
 /* ② 예측 순위 */
 .sub {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1);
   font-size: var(--font-size-sm);
-}
-.rank {
-  padding: 0;
-  list-style: none;
 }
 .rank li {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  gap: 0 8px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
   align-items: baseline;
-  padding: 8px 0;
-}
-.rank li + li {
-  border-top: 1px solid var(--color-border);
+  padding: var(--space-2) 0;
 }
 .rank-no {
   font-size: var(--font-size-sm);
   font-weight: 700;
+  color: var(--color-text-muted);
+}
+/* 1위만 강조한다 */
+.rank li:first-child .rank-no {
   color: var(--color-primary);
+}
+.market {
+  font-weight: 700;
+  color: var(--color-heading);
 }
 .rank .price {
   font-weight: 700;
@@ -1059,27 +1079,20 @@ h2 {
 }
 .range {
   grid-column: 2;
-  font-size: 0.78rem;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 .change {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* ③ 알림 */
-.alerts {
-  list-style: none;
-  padding: 0;
-}
-.alerts li + li {
-  border-top: 1px solid var(--color-border);
-}
 .alert {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 0;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
   color: var(--color-text);
   text-decoration: none;
 }
@@ -1087,101 +1100,63 @@ h2 {
   color: var(--color-primary);
 }
 .meta {
-  font-size: 0.78rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
-.badge {
-  margin-right: 4px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--color-background-mute);
-  color: var(--color-text);
-  font-weight: 600;
-}
-.badge.WARNING {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
 .title {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
   overflow-wrap: anywhere;
 }
 
 /* ④ 할 일 */
-.tasks {
-  list-style: none;
-  padding: 0;
-}
 .tasks li {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 0 10px;
+  gap: 0 var(--space-2);
   align-items: baseline;
-  padding: 8px 0;
-}
-.tasks li + li {
-  border-top: 1px solid var(--color-border);
-}
-.tag {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--color-background-mute);
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--color-text-muted);
-}
-.tag.start {
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
+  padding: var(--space-2) 0;
 }
 .task {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
   overflow-wrap: anywhere;
 }
 .period {
   grid-column: 2;
-  font-size: 0.78rem;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 .farm-week-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
   font-size: var(--font-size-sm);
 }
-.farm-week {
-  list-style: none;
-  padding: 0;
-}
 .farm-week li {
-  padding: 8px 0;
+  padding: var(--space-2) 0;
   line-height: 1.5;
 }
-.farm-week li + li {
-  border-top: 1px solid var(--color-border);
-}
 .farm-week strong {
+  font-weight: 700;
   color: var(--color-heading);
 }
-.notice a {
-  margin-left: 6px;
+.footnote a {
+  margin-left: var(--space-1);
   color: var(--color-primary);
 }
 .more-count {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   font-size: var(--font-size-sm);
 }
-.caution {
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--color-danger-soft);
-  font-size: var(--font-size-sm);
-  color: var(--color-danger);
+.callout {
+  margin-top: var(--space-2);
 }
 
 /* ⑤ 사례 표 */
@@ -1191,7 +1166,7 @@ h2 {
 }
 .cases th,
 .cases td {
-  padding: 8px 4px;
+  padding: var(--space-2) var(--space-1);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
 }
@@ -1200,8 +1175,8 @@ h2 {
   border-bottom: 0;
 }
 .cases thead th {
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
   color: var(--color-text-muted);
 }
 .cases tbody th {
@@ -1216,14 +1191,5 @@ h2 {
 }
 .cases a:hover {
   color: var(--color-primary);
-}
-
-/* 카드 아래 각주: 내용이 짧아도 카드 바닥에 붙인다 */
-.notice {
-  margin-top: auto;
-  padding-top: 14px;
-  font-size: 0.78rem;
-  line-height: 1.5;
-  color: var(--color-text-muted);
 }
 </style>

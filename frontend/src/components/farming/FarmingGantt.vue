@@ -69,14 +69,14 @@ const todayLeft = computed(() =>
   border-bottom: 1px solid var(--color-border);
 }
 .label {
-  padding: 6px 8px 6px 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
   font-size: var(--font-size-sm);
   line-height: 1.3;
 }
 .label small {
   display: block;
   color: var(--color-text-muted);
-  font-size: 0.75rem;
+  font-size: var(--font-size-xs);
 }
 .track {
   position: relative;
@@ -104,7 +104,7 @@ const todayLeft = computed(() =>
   color: var(--color-text-muted);
 }
 .head .label {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 .bar {
@@ -117,7 +117,7 @@ const todayLeft = computed(() =>
   background: var(--color-primary);
 }
 .kind-생육단계 {
-  background: #f9a825;
+  background: var(--color-accent);
 }
 .kind-주의시기 {
   background: var(--color-danger);
@@ -132,7 +132,7 @@ const todayLeft = computed(() =>
   background: var(--color-heading);
 }
 .legend {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
@@ -140,7 +140,7 @@ const todayLeft = computed(() =>
   display: inline-block;
   width: 12px;
   height: 8px;
-  margin: 0 4px 0 8px;
+  margin: 0 var(--space-1) 0 var(--space-2);
   border-radius: 2px;
   vertical-align: middle;
 }

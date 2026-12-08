@@ -101,7 +101,7 @@ async function withdraw() {
 
 <template>
   <section class="mypage">
-    <h1>내 정보</h1>
+    <h1 class="page-title">내 정보</h1>
 
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <LoadingSpinner v-else-if="!form" label="내 정보를 불러오는 중…" />
@@ -124,7 +124,7 @@ async function withdraw() {
       </div>
 
       <form class="card settings" novalidate @submit.prevent="save">
-        <h2>설정</h2>
+        <h2 class="card-title">설정</h2>
 
         <fieldset>
           <legend>위치 (시·군)</legend>
@@ -190,7 +190,7 @@ async function withdraw() {
       </form>
 
       <div class="card danger-zone">
-        <h2>회원 탈퇴</h2>
+        <h2 class="card-title">회원 탈퇴</h2>
         <p class="msg">탈퇴하면 프로필·관심 품목·판매 기록·알림·채팅 기록이 모두 지워지고 되돌릴 수 없습니다.</p>
         <BaseButton variant="danger" @click="openWithdraw">회원 탈퇴</BaseButton>
       </div>
@@ -198,7 +198,7 @@ async function withdraw() {
 
     <dialog ref="dialog" class="confirm" aria-labelledby="withdraw-title">
       <form novalidate @submit.prevent="withdraw">
-        <h2 id="withdraw-title">정말 탈퇴할까요?</h2>
+        <h2 id="withdraw-title" class="card-title">정말 탈퇴할까요?</h2>
         <p>판매 기록을 포함한 개인 데이터가 모두 삭제되고 되돌릴 수 없습니다. 계속하려면 비밀번호를 입력해 주세요.</p>
         <BaseInput
           v-model="password"
@@ -222,47 +222,34 @@ async function withdraw() {
   max-width: 720px;
   margin: 0 auto;
 }
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 16px;
-}
-h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-}
 .card {
-  margin-bottom: 16px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
+  margin-bottom: var(--space-4);
 }
 .account {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .account dl {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 32px;
+  gap: var(--space-2) var(--space-6);
 }
 dt {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 dd {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 .settings,
 .confirm form {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-4);
 }
 fieldset {
   border: 0;
@@ -270,23 +257,23 @@ fieldset {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
 }
 legend {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 select {
   flex: 1;
   min-width: 0;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -295,7 +282,7 @@ select {
 }
 select:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 select.invalid {
@@ -304,38 +291,37 @@ select.invalid {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px 16px;
+  gap: var(--space-3) var(--space-4);
 }
 .msg {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
-.msg.error,
-.error {
+.msg.error {
   color: var(--color-danger);
 }
 .actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .saved {
   margin-right: auto;
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 .danger-zone {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .confirm {
   width: min(440px, calc(100% - 32px));
-  padding: 20px;
+  padding: var(--space-5);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--color-background);
   color: var(--color-text);
 }

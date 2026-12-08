@@ -26,11 +26,11 @@ const theme = useThemeStore()
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-right: 6px;
-  padding: 4px;
+  gap: var(--space-1);
+  margin-right: var(--space-1);
+  padding: var(--space-1);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: none;
   cursor: pointer;
 }
@@ -42,7 +42,7 @@ const theme = useThemeStore()
   min-width: 34px; /* Light·Dark 폭 차이로 옆 아이콘이 밀리지 않게 */
   text-align: right;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text);
 }
 .track {
@@ -50,7 +50,7 @@ const theme = useThemeStore()
   height: 24px;
   padding: 2px;
   border: 2px solid var(--color-text);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .knob {
   display: block;

@@ -97,8 +97,8 @@ onMounted(async () => {
 
 <template>
   <section class="farming-view">
-    <div class="title-row">
-      <h1>재배 정보</h1>
+    <div class="page-head">
+      <h1 class="page-title">재배 정보</h1>
       <!-- 증상 진단(SCR-013)에 지금 보는 품목을 넘긴다. 회원 전용이라 비로그인이면 가드가 로그인 안내로 보낸다 -->
       <BaseButton v-if="itemId" variant="primary" :to="{ name: 'diagnose', query: { item_id: itemId } }">
         증상 진단
@@ -144,7 +144,7 @@ onMounted(async () => {
       <div v-else-if="data" :class="{ dim: loading }">
         <!-- ① 이번 달 할 일 -->
         <template v-if="tab === 'monthly'">
-          <h2>{{ data.month }}월 할 일 ({{ data.item.name }})</h2>
+          <h2 class="card-title">{{ data.month }}월 할 일 ({{ data.item.name }})</h2>
           <template v-for="g in MONTHLY_GROUPS" :key="g.key">
             <div v-if="data[g.key]?.length" class="group" :class="`group-${g.key}`">
               <h3>{{ g.label }}</h3>
@@ -162,7 +162,7 @@ onMounted(async () => {
 
         <!-- ② 이번 주 농사 정보: 품목별 자료가 아니라 분야 단위다. 내 품목 분야를 맨 앞에 둔다 -->
         <template v-else-if="tab === 'weekly'">
-          <h2>이번 주 농사 정보</h2>
+          <h2 class="card-title">이번 주 농사 정보</h2>
           <p class="muted">
             {{ data.title }}
             <template v-if="weeklyPeriodText(data.week_start, data.week_end)">
@@ -190,24 +190,24 @@ onMounted(async () => {
 
         <!-- ③ 연간 작업 일정 -->
         <template v-else-if="tab === 'calendar'">
-          <h2>연간 작업 일정 ({{ data.item.name }})</h2>
+          <h2 class="card-title">연간 작업 일정 ({{ data.item.name }})</h2>
           <FarmingGantt :bars="data.bars" :today-index="meta.today_index" :slots="meta.slots" />
         </template>
 
         <!-- ④ 품목 요약 -->
         <template v-else-if="tab === 'summary'">
-          <h2>{{ data.item.name }} 요약</h2>
+          <h2 class="card-title">{{ data.item.name }} 요약</h2>
           <dl class="summary">
             <div>
-              <dt>주요 병해충</dt>
+              <dt class="stat-label">주요 병해충</dt>
               <dd>{{ data.pest_count }}종</dd>
             </div>
             <div>
-              <dt>현장기술지원 사례</dt>
+              <dt class="stat-label">현장기술지원 사례</dt>
               <dd>{{ data.fieldtech_count }}건</dd>
             </div>
             <div>
-              <dt>연간 농작업</dt>
+              <dt class="stat-label">연간 농작업</dt>
               <dd>{{ data.schedule.available ? `${data.schedule.task_count}개` : '일정 없음' }}</dd>
             </div>
           </dl>
@@ -221,7 +221,7 @@ onMounted(async () => {
 
         <!-- ⑤ 처음 할 일 -->
         <template v-else-if="tab === 'guide'">
-          <h2>처음 할 일 ({{ data.item.name }})</h2>
+          <h2 class="card-title">처음 할 일 ({{ data.item.name }})</h2>
           <p class="muted">한 해 농작업을 시작하는 시기 순으로 정리했습니다.</p>
           <ol class="steps">
             <li v-for="s in data.steps" :key="s.task + s.period">
@@ -230,43 +230,31 @@ onMounted(async () => {
           </ol>
         </template>
 
-        <p v-if="meta.source" class="source">출처: {{ meta.source }} ({{ meta.license }})</p>
+        <p v-if="meta.source" class="footnote">출처: {{ meta.source }} ({{ meta.license }})</p>
       </div>
     </div>
   </section>
 </template>
 
 <style scoped>
-.title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-}
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 16px;
-  margin-bottom: 16px;
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
 }
 .filters > label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 select {
   min-height: 40px;
   min-width: 120px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -277,12 +265,12 @@ select {
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
   border-bottom: 1px solid var(--color-border);
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .tabs button {
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-3);
   border: 0;
   border-bottom: 3px solid transparent;
   background: none;
@@ -293,35 +281,28 @@ select {
 .tabs button.active {
   border-bottom-color: var(--color-primary);
   color: var(--color-heading);
-  font-weight: 600;
+  font-weight: 700;
 }
 .tabs button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-.card {
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
-}
 h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
+/* 묶음 제목은 카드 제목(h2)보다 한 단계 작게 */
 h3 {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  margin-bottom: 4px;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  margin-bottom: var(--space-1);
 }
 .group {
-  margin-bottom: 12px;
-  padding-left: 10px;
+  margin-bottom: var(--space-3);
+  padding-left: var(--space-3);
   border-left: 3px solid var(--color-primary);
 }
 .group-growth {
-  border-left-color: #f9a825;
+  border-left-color: var(--color-accent);
 }
 .group-other {
   border-left-color: var(--color-border-hover);
@@ -338,42 +319,32 @@ h3 {
   padding: 2px 0;
 }
 .steps {
-  padding-left: 20px;
+  padding-left: var(--space-5);
 }
-.period,
-.muted,
-.source {
+.period {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
 .muted {
-  margin-bottom: 8px;
-}
-.source {
-  margin-top: 12px;
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-sm);
 }
 .summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 .summary div {
-  padding: 12px;
+  padding: var(--space-3);
   border-radius: var(--radius);
   background: var(--color-background-soft);
-}
-.summary dt {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
 }
 .summary dd {
   margin: 0;
   font-size: var(--font-size-lg);
-  font-weight: 600;
-}
-.error {
-  color: var(--color-danger);
+  font-weight: 700;
+  color: var(--color-heading);
 }
 .dim {
   opacity: 0.5;

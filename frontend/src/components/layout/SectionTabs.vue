@@ -24,24 +24,20 @@ const { current } = useNav()
 </template>
 
 <style scoped>
+/* 선 탭 (SEED Tabs): 아래 가는 선 위에, 지금 화면만 짙은 글자 + 2px 선 */
 .section-tabs {
   display: flex;
-  gap: 4px;
-  margin-bottom: 20px;
-  padding: 4px;
-  width: fit-content;
-  max-width: 100%;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
   overflow-x: auto;
-  border-radius: 999px;
-  background: var(--color-background-mute);
+  box-shadow: inset 0 -1px 0 var(--color-border); /* 테두리 대신 안쪽 선: 탭의 2px 선이 그 위에 겹친다 */
 }
 .tab {
   flex: none;
-  padding: 6px 16px;
-  border-radius: 999px;
+  padding: var(--space-2) 0;
+  border-bottom: 2px solid transparent;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -49,8 +45,7 @@ const { current } = useNav()
   color: var(--color-heading);
 }
 .tab.active {
-  background: var(--color-background);
+  border-bottom-color: var(--color-heading);
   color: var(--color-heading);
-  box-shadow: 0 1px 3px rgba(42, 33, 22, 0.12);
 }
 </style>

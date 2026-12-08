@@ -26,6 +26,6 @@ import GuideChat from './components/guide/GuideChat.vue'
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 24px 16px;
+  padding: var(--space-5) var(--space-4);
 }
 </style>

@@ -149,7 +149,7 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
 
 <template>
   <section class="cases">
-    <h1>날씨·사건 뒤 가격</h1>
+    <h1 class="page-title">날씨·사건 뒤 가격</h1>
     <p class="lead">비슷한 사건이 있었던 뒤 몇 주 동안 도매 가격이 어떻게 움직였는지 평년과 나란히 봅니다.<InfoTip term="normal" /></p>
 
     <div class="field">
@@ -160,8 +160,8 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
 
     <EmptyState v-if="!itemId" title="품목을 고르세요" description="관심 품목을 등록하면 처음부터 그 품목으로 보여 드립니다." />
     <LoadingSpinner v-else-if="loading" label="과거 사례를 불러오는 중…" />
-    <div v-else-if="errorMessage" class="error-box" role="alert">
-      <p>{{ errorMessage }}</p>
+    <div v-else-if="errorMessage" class="state" role="alert">
+      <p class="error">{{ errorMessage }}</p>
       <BaseButton v-if="canRetry" @click="load">다시 시도</BaseButton>
     </div>
     <EmptyState
@@ -201,17 +201,17 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
       </div>
 
       <!-- REQ-HIS-002: 참고 정보 문구는 서버 문장을 그대로 -->
-      <p class="notice" role="note">{{ meta.notice }}</p>
+      <p class="callout notice" role="note">{{ meta.notice }}</p>
 
       <div ref="chartBox" class="card">
         <div class="chart-head">
-          <h2 v-if="selected">{{ period(selected) }} {{ caseTypeLabel(selected.event_type, selected.event_name) }} <span class="muted">(시장 평균)</span></h2>
-          <h2 v-else>{{ itemName }} {{ typeLabel }} · {{ scopeLabel }} {{ list.length }}건 평균</h2>
+          <h2 v-if="selected" class="card-title">{{ period(selected) }} {{ caseTypeLabel(selected.event_type, selected.event_name) }} <span class="muted">(시장 평균)</span></h2>
+          <h2 v-else class="card-title">{{ itemName }} {{ typeLabel }} · {{ scopeLabel }} {{ list.length }}건 평균</h2>
           <button v-if="selected" type="button" class="link" @click="selectedKey = null">전체 평균 보기</button>
         </div>
         <p class="muted small">사건이 시작된 주의 가격을 기준(0%)으로 1~4주 뒤 변화율입니다.</p>
         <CaseChangeChart :change="series.change" :normal="series.normal" :label="`${typeLabel} 사례 가격 변화 차트`" />
-        <p v-if="selected && nearHoliday(selected.base_week)" class="warn">
+        <p v-if="selected && nearHoliday(selected.base_week)" class="callout callout--danger warn">
           명절(설·추석) 전후 사례입니다. 평년 값은 다른 해 같은 주차 평균이라 명절 시기가 1~3주 어긋날 수 있어요.
         </p>
 
@@ -239,12 +239,16 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
         </div>
       </div>
 
-      <h2 class="list-title">{{ typeLabel }} 사례 · {{ scopeLabel }} {{ list.length }}건 <span class="muted small">최신순 · 눌러서 차트로 보기</span></h2>
-      <ul class="list">
+      <!-- 같은 모양의 사례 카드 여러 장을 패널 하나로 묶는다 -->
+      <section class="panel">
+      <header class="panel-head">
+        <h2 class="panel-title">{{ typeLabel }} 사례 · {{ scopeLabel }} {{ list.length }}건 <span class="muted small">최신순 · 눌러서 차트로 보기</span></h2>
+      </header>
+      <ul class="panel-body list">
         <li v-for="c in list" :key="keyOf(c)">
           <button
             type="button"
-            class="case"
+            class="card case"
             :class="{ active: keyOf(c) === selectedKey }"
             :aria-pressed="keyOf(c) === selectedKey"
             @click="select(c)"
@@ -253,7 +257,7 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
               <strong>{{ period(c) }}</strong>
               <span class="muted">{{ placesText(c) }}</span>
               <span v-if="c.share != null" class="muted">주산지 물량 {{ c.share.toFixed(1) }}%</span>
-              <span v-if="nearHoliday(c.base_week)" class="tag">명절 전후</span>
+              <span v-if="nearHoliday(c.base_week)" class="badge badge--danger">명절 전후</span>
             </span>
             <span class="weeks">
               <span v-for="(v, i) in caseSeries(c.avg).change" :key="i" class="week">
@@ -265,60 +269,55 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
           </button>
         </li>
       </ul>
+      </section>
     </template>
   </section>
 </template>
 
 <style scoped>
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-}
-h2 {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--color-heading);
+/* 제목과 바로 아래 설명 문장은 한 묶음 (전역 .page-title의 아래 여백을 설명 문장 아래로 옮긴다) */
+.page-title {
+  margin-bottom: var(--space-1);
 }
 .lead {
-  margin: 4px 0 16px;
+  margin-bottom: var(--space-5);
   color: var(--color-text-muted);
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   max-width: 320px;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .field label {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 .scope {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  margin-bottom: 12px;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-3);
 }
 .segmented {
   display: flex;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--color-border-hover);
-  border-radius: var(--radius);
-  overflow: hidden;
+  border-radius: var(--radius-pill);
 }
 .segmented label {
-  padding: 7px 12px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.segmented label + label {
-  border-left: 1px solid var(--color-border);
-}
 .segmented label.active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-heading);
+  color: var(--color-background);
 }
 .segmented label.disabled {
   opacity: 0.45;
@@ -335,20 +334,20 @@ h2 {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
 }
 .chips label {
-  padding: 6px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
 .chips label.active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-heading);
+  border-color: var(--color-heading);
+  color: var(--color-background);
 }
 .chips label.disabled {
   opacity: 0.45;
@@ -366,39 +365,24 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 .notice {
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border-left: 3px solid var(--color-primary);
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-  font-size: var(--font-size-sm);
+  margin-bottom: var(--space-3);
 }
-.card {
-  margin-bottom: 20px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
-  scroll-margin-top: 12px;
+.cases > .card {
+  margin-bottom: var(--space-4);
+  scroll-margin-top: var(--space-3);
 }
 .chart-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 12px;
-}
-.muted {
-  color: var(--color-text-muted);
-  font-weight: 400;
+  gap: var(--space-1) var(--space-3);
 }
 .small {
   font-size: var(--font-size-sm);
 }
 .warn {
-  margin-top: 8px;
-  font-size: var(--font-size-sm);
-  color: var(--color-danger);
+  margin-top: var(--space-2);
 }
 .link {
   border: 0;
@@ -409,7 +393,7 @@ h2 {
 }
 .table-wrap {
   position: relative; /* 안쪽 caption.sr-only(절대 위치)가 스크롤 상자 밖으로 빠져 페이지를 넓히지 않게 (K24) */
-  margin-top: 12px;
+  margin-top: var(--space-3);
   overflow-x: auto;
 }
 table {
@@ -418,7 +402,7 @@ table {
 }
 th,
 td {
-  padding: 8px;
+  padding: var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   white-space: nowrap;
@@ -427,33 +411,25 @@ td {
 thead th {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
 }
+/* 위 th, td의 왼쪽 정렬이 전역 .num보다 우선하므로 오른쪽 정렬만 다시 적는다 */
 .num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 td.num .small {
   display: block;
 }
-.list-title {
-  margin-bottom: 8px;
-}
 .list {
   list-style: none;
   padding: 0;
-  display: grid;
-  gap: 8px;
 }
+/* 카드 모양은 전역 .card. 여기서는 버튼 기본값을 지우고 안쪽 배치만 정한다 */
 .case {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
+  gap: var(--space-2);
   color: var(--color-text);
   font: inherit;
   text-align: left;
@@ -464,25 +440,17 @@ td.num .small {
 }
 .case.active {
   border-color: var(--color-primary);
-  box-shadow: var(--focus-ring);
 }
 .case-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 10px;
-}
-.tag {
-  padding: 0 6px;
-  border: 1px solid var(--color-danger);
-  border-radius: 999px;
-  font-size: var(--font-size-sm);
-  color: var(--color-danger);
+  gap: 2px var(--space-2);
 }
 .weeks {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--space-1);
 }
 .week {
   display: flex;
@@ -490,29 +458,6 @@ td.num .small {
   font-variant-numeric: tabular-nums;
 }
 .pct {
-  font-weight: 600;
-}
-.pct.up {
-  color: var(--color-primary);
-}
-.pct.down {
-  color: var(--color-danger);
-}
-.error,
-.error-box p {
-  color: var(--color-danger);
-}
-.error-box {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+  font-weight: 700;
 }
 </style>

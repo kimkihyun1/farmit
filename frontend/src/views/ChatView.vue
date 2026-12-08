@@ -268,8 +268,8 @@ function onKeydown(e) {
     </aside>
 
     <div class="main">
-      <div class="title-row">
-        <h1>채팅 상담</h1>
+      <div class="title-row page-head">
+        <h1 class="page-title">채팅 상담</h1>
         <p v-if="remaining !== null" class="remaining" :class="{ none: remaining === 0 }">
           오늘 남은 질문 <strong>{{ remaining }}</strong>회
         </p>
@@ -289,7 +289,7 @@ function onKeydown(e) {
           </div>
 
           <article v-else class="bubble assistant" :aria-busy="m.state === 'streaming'">
-            <span v-if="m.intentLabel" class="intent">{{ m.intentLabel }}</span>
+            <span v-if="m.intentLabel" class="badge">{{ m.intentLabel }}</span>
             <LoadingSpinner v-if="m.status" size="sm" :label="m.status" class="status" />
 
             <p v-if="m.content" class="answer">
@@ -364,7 +364,7 @@ function onKeydown(e) {
 .chat-view {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--space-4);
   max-width: 1080px;
   margin: 0 auto;
   width: 100%;
@@ -372,24 +372,24 @@ function onKeydown(e) {
 .main {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-width: 0;
 }
 .history {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .history-head {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .history-toggle {
   display: none; /* 모바일에서만 */
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -400,7 +400,7 @@ function onKeydown(e) {
 .history-body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   max-height: calc(100vh - 200px);
   overflow-y: auto;
   font-size: var(--font-size-sm);
@@ -417,7 +417,7 @@ function onKeydown(e) {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -433,7 +433,7 @@ function onKeydown(e) {
 }
 .history-body li button.active {
   background: var(--color-background-mute);
-  font-weight: 600;
+  font-weight: 700;
 }
 .history-body li button:disabled {
   cursor: not-allowed;
@@ -448,16 +448,16 @@ function onKeydown(e) {
 .s-date {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   color: var(--color-text-muted);
   font-size: 0.85em;
 }
 .empty {
   color: var(--color-text-muted);
-  padding: 8px 0;
+  padding: var(--space-2) 0;
 }
 .more {
-  padding: 6px;
+  padding: var(--space-2);
   border: 0;
   background: none;
   color: var(--color-primary);
@@ -467,7 +467,7 @@ function onKeydown(e) {
 @media (max-width: 768px) {
   .chat-view {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--space-3);
   }
   .history-head {
     flex-direction: row;
@@ -481,7 +481,7 @@ function onKeydown(e) {
   .history-body {
     display: none;
     max-height: 50vh;
-    padding: 4px;
+    padding: var(--space-1);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
   }
@@ -489,16 +489,10 @@ function onKeydown(e) {
     display: flex;
   }
 }
+/* 제목 줄과 대화 칸 사이는 .main의 gap이 띄운다 */
 .title-row {
-  display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
+  margin-bottom: 0;
 }
 .remaining {
   font-size: var(--font-size-sm);
@@ -513,14 +507,14 @@ h1 {
 .log {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 320px;
   max-height: calc(100vh - 340px);
   overflow-y: auto;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
+  padding: var(--space-4);
+  /* 대화 칸: 바닥보다 한 단계 눌린 면 위에 카드 바탕 말풍선이 놓인다 */
+  border-radius: var(--radius-lg);
+  background: var(--color-panel);
 }
 .intro {
   margin: auto 0;
@@ -528,18 +522,18 @@ h1 {
   color: var(--color-text-muted);
 }
 .intro-title {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .examples {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   font-size: var(--font-size-sm);
 }
 .bubble {
   max-width: 88%;
-  padding: 10px 14px;
-  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
   white-space: pre-wrap; /* 답변의 줄바꿈을 그대로 */
   overflow-wrap: anywhere;
 }
@@ -552,7 +546,7 @@ h1 {
   display: block;
   max-width: min(240px, 100%);
   max-height: 240px;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1);
   border-radius: var(--radius);
 }
 .bubble.assistant {
@@ -560,17 +554,9 @@ h1 {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-1);
   background: var(--color-background);
   border: 1px solid var(--color-border);
-}
-.intent {
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--color-background-mute);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-heading);
 }
 .status {
   font-size: var(--font-size-sm);
@@ -585,13 +571,13 @@ h1 {
 .cite {
   display: inline-block;
   min-width: 1.4em;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   margin: 0 1px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--color-background-mute);
   color: var(--color-primary);
   font-size: 0.75em;
-  font-weight: 600;
+  font-weight: 700;
   text-align: center;
 }
 .caret {
@@ -610,52 +596,52 @@ h1 {
 }
 .sources {
   width: 100%;
-  padding-top: 8px;
+  padding-top: var(--space-2);
   border-top: 1px solid var(--color-border);
   white-space: normal;
   font-size: var(--font-size-sm);
 }
 .sources-title {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .sources ol {
   list-style: none;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .sources li {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1);
   align-items: baseline;
 }
 .source-label {
   color: var(--color-text-muted);
 }
 .origin {
-  margin-left: 6px;
+  margin-left: var(--space-1);
   color: var(--color-primary);
 }
 .composer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 textarea {
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
-  background: var(--color-background-soft);
+  background: var(--color-background); /* 페이지 바탕 위에 바로 놓여 카드 바탕색을 쓴다 */
   color: var(--color-text);
   font: inherit;
 }
 textarea:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 .composer.dragging {
@@ -666,7 +652,7 @@ textarea:focus {
 .attached {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
@@ -681,14 +667,14 @@ textarea:focus {
   min-width: 32px;
   min-height: 32px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-background-mute);
   color: var(--color-text);
   cursor: pointer;
 }
 .input-row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: stretch;
 }
 textarea {
@@ -697,13 +683,12 @@ textarea {
   resize: vertical;
 }
 .error {
-  color: var(--color-danger);
   font-size: var(--font-size-sm);
 }
 @media (max-width: 600px) {
   .log {
     max-height: calc(100vh - 300px);
-    padding: 12px;
+    padding: var(--space-3);
   }
   .bubble {
     max-width: 100%;

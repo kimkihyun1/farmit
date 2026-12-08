@@ -57,8 +57,8 @@ const { sections, current } = useNav()
   gap: 2px;
   height: 60px;
   color: var(--color-text-muted);
-  font-size: 0.72rem;
-  font-weight: 600;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
   text-decoration: none;
 }
 .tab.active {

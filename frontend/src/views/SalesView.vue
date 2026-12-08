@@ -130,8 +130,8 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 
 <template>
   <section class="sales-view">
-    <div class="title-row">
-      <h1>판매 기록</h1>
+    <div class="page-head">
+      <h1 class="page-title">판매 기록</h1>
       <BaseButton v-if="!editing" variant="primary" @click="openForm()">기록 추가</BaseButton>
     </div>
 
@@ -169,28 +169,28 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
     </div>
 
     <!-- 합계는 페이지가 아니라 기간 전체 (api.md 2.6 meta) -->
-    <dl v-if="meta" class="totals">
+    <dl v-if="meta" class="card totals">
       <div>
-        <dt>기간</dt>
+        <dt class="stat-label">기간</dt>
         <dd>{{ rangeText }}</dd>
       </div>
       <div>
-        <dt>건수</dt>
+        <dt class="stat-label">건수</dt>
         <dd>{{ fmt(meta.total) }}건</dd>
       </div>
       <div>
-        <dt>총 물량</dt>
+        <dt class="stat-label">총 물량</dt>
         <dd>{{ fmt(meta.total_volume_kg, 1) }}kg</dd>
       </div>
       <div>
-        <dt>받은 금액 합계</dt>
+        <dt class="stat-label">받은 금액 합계</dt>
         <dd>{{ fmt(meta.total_amount_won) }}원</dd>
       </div>
     </dl>
 
     <!-- 판매 성적 리포트 (REQ-SAL-005): 기간 전체를 월별·시장별로, 물량 가중 평균 -->
     <section v-if="report || reportError" class="card report" aria-labelledby="report-title">
-      <h2 id="report-title">내 판매 성적<InfoTip term="payRatio" /></h2>
+      <h2 id="report-title" class="card-title">내 판매 성적<InfoTip term="payRatio" /></h2>
       <p v-if="reportError" class="error" role="alert">판매 성적을 불러오지 못했습니다.</p>
       <p v-else-if="report.total < REPORT_MIN_RECORDS" class="hint">
         이 기간에 기록을 {{ REPORT_MIN_RECORDS }}건 이상 넣으면 시장 평균 대비 받은 가격을 월별·시장별로 보여 드려요.
@@ -315,48 +315,34 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 </template>
 
 <style scoped>
-.title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-}
 .group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 16px;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 .segmented {
   display: flex;
   flex-wrap: wrap;
   align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--color-border-hover);
-  border-radius: var(--radius);
-  overflow: hidden;
+  border-radius: var(--radius-pill);
 }
 .segmented label {
-  padding: 9px 12px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
   font-weight: 400;
   color: var(--color-text);
   cursor: pointer;
-  border-right: 1px solid var(--color-border);
-}
-.segmented label:last-child {
-  border-right: 0;
 }
 .segmented label.active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-heading);
+  color: var(--color-background);
 }
 .segmented label:has(input:focus-visible) {
   box-shadow: var(--focus-ring);
@@ -369,48 +355,28 @@ h1 {
 .totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.totals > div {
-  padding: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-}
-.totals dt {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
 }
 .totals dd {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
   font-variant-numeric: tabular-nums;
 }
-.card {
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
-}
 .report {
-  margin-bottom: 16px;
-}
-.report h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  margin-bottom: var(--space-4);
 }
 .report h3 {
-  margin: 16px 0 4px;
+  margin: var(--space-4) 0 var(--space-1);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text-muted);
 }
 .overall {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .hint {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
@@ -422,8 +388,8 @@ h1 {
   display: grid;
   grid-template-columns: 4.5em minmax(0, 1fr) 5.5em; /* 달 · 막대 · 값. 막대 칸만 줄어든다 */
   align-items: center;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
 }
 .bars .month,
 .bars .value {
@@ -464,7 +430,7 @@ table {
 }
 th,
 td {
-  padding: 10px 8px;
+  padding: var(--space-3) var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   white-space: nowrap;
@@ -472,19 +438,19 @@ td {
 thead th {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
 }
+/* 위 th, td의 왼쪽 정렬이 전역 .num보다 우선하므로 오른쪽 정렬만 다시 적는다 */
 .num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .vs.up {
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 .vs.down {
   color: var(--color-danger);
-  font-weight: 600;
+  font-weight: 700;
 }
 .vs.none {
   color: var(--color-text-muted);
@@ -494,12 +460,12 @@ thead th {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  margin-top: 12px;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
 }
 .pager button {
   min-height: 36px;
-  padding: 4px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -512,20 +478,19 @@ thead th {
   cursor: not-allowed;
 }
 .form-card {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .result {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  border: 1px solid var(--color-primary);
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
-  background: var(--color-background-soft);
+  background: var(--color-primary-soft);
 }
 .result.deleted {
-  border-color: var(--color-border-hover);
+  background: var(--color-background-mute);
 }
 .result p {
   flex: 1;
@@ -538,22 +503,12 @@ thead th {
   cursor: pointer;
 }
 .close {
-  font-size: 1.25rem;
+  font-size: var(--font-size-lg);
   line-height: 1;
   color: var(--color-text-muted);
 }
 .link {
   color: var(--color-primary);
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-.error {
-  color: var(--color-danger);
 }
 .dim {
   opacity: 0.5;

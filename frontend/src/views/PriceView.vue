@@ -171,8 +171,8 @@ const lastUpdated = computed(() => formatKstDateTime(meta.value?.last_updated))
 
 <template>
   <section class="price-view">
-    <div class="title-row">
-      <h1>가격 통계</h1>
+    <div class="page-head">
+      <h1 class="page-title">가격 통계</h1>
       <!-- 판매 추천(SCR-005)에 지금 보는 품목을 넘긴다. 회원 전용이라 비로그인이면 가드가 로그인 안내로 보낸다 -->
       <BaseButton
         v-if="filters.itemId"
@@ -226,7 +226,7 @@ const lastUpdated = computed(() => formatKstDateTime(meta.value?.last_updated))
 
     <div class="card">
       <div class="card-head">
-        <h2>가격 추이 <small>(원/kg, 확정 가격)</small><InfoTip term="confirmed" /></h2>
+        <h2 class="card-title">가격 추이 <small>(원/kg, 확정 가격)</small><InfoTip term="confirmed" /></h2>
         <p class="sub">
           {{ range.from }} ~ {{ range.to }}
           <template v-if="lastUpdated"> · 마지막 수집 {{ lastUpdated }}</template>
@@ -263,37 +263,27 @@ const lastUpdated = computed(() => formatKstDateTime(meta.value?.last_updated))
 </template>
 
 <style scoped>
-.title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-}
+/* 필터 줄은 한 묶음으로 가깝게, 아래 결과와는 더 멀게 (근접) */
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 16px;
-  margin-bottom: 16px;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-4);
 }
 .filters > label,
 .group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 select {
   min-height: 40px;
   min-width: 120px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -304,23 +294,21 @@ select {
 .segmented {
   display: flex;
   flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--color-border-hover);
-  border-radius: var(--radius);
-  overflow: hidden;
+  border-radius: var(--radius-pill);
 }
 .segmented label {
-  padding: 9px 12px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
   font-weight: 400;
   color: var(--color-text);
   cursor: pointer;
-  border-right: 1px solid var(--color-border);
-}
-.segmented label:last-child {
-  border-right: 0;
 }
 .segmented label.active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-heading);
+  color: var(--color-background);
 }
 .segmented label:has(input:focus-visible) {
   box-shadow: var(--focus-ring);
@@ -331,16 +319,12 @@ select {
   pointer-events: none;
 }
 .card {
-  margin-bottom: 16px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
+  margin-bottom: var(--space-4);
 }
 .split {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-4);
   align-items: start;
 }
 .split .card {
@@ -352,11 +336,7 @@ select {
   }
 }
 .card-head {
-  margin-bottom: 12px;
-}
-h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  flex-wrap: wrap;
 }
 h2 small {
   font-size: var(--font-size-sm);
@@ -366,9 +346,6 @@ h2 small {
 .sub {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-}
-.error {
-  color: var(--color-danger);
 }
 .dim {
   opacity: 0.5;
