@@ -529,8 +529,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                         </th>
                         <th scope="col" class="num">지난주 시세<span class="th-sub">예측 대비</span></th>
                         <th scope="col" class="num">예상 수령액<span class="th-sub">예상 범위</span></th>
-                        <th scope="col" class="num">운송비</th>
-                        <th scope="col" class="num">보관비</th>
+                        <th scope="col" class="num">운송·보관비<span class="th-sub">나눠 보기</span></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -567,11 +566,15 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
                           <span class="strong">{{ fmt(r.net_won) }}원</span>
                           <span class="line">{{ fmt(r.net_low_won) }}~{{ fmt(r.net_high_won) }}</span>
                         </td>
-                        <td class="num" data-label="운송비">
-                          {{ fmt(r.transport_won) }}원
-                          <span v-if="r.toll_won" class="line">통행료 {{ fmt(r.toll_won) }}원 포함</span>
+                        <!-- 운송비와 보관비를 한 칸에: 합계 위, 나눈 값 아래. 통행료는 마우스를 올리면 보인다 -->
+                        <td
+                          class="num"
+                          data-label="운송·보관비"
+                          :title="r.toll_won ? `운송비에 통행료 ${fmt(r.toll_won)}원 포함` : undefined"
+                        >
+                          {{ fmt(r.transport_won + r.storage_won) }}원
+                          <span class="line">운송 {{ fmt(r.transport_won) }} · 보관 {{ fmt(r.storage_won) }}</span>
                         </td>
-                        <td class="num" data-label="보관비">{{ fmt(r.storage_won) }}원</td>
                       </tr>
                     </tbody>
                   </table>
@@ -943,7 +946,8 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
   position: sticky;
   top: var(--space-4);
 }
-@media (max-width: 1024px) {
+/* 옆 메뉴(216px)가 있어 본문이 좁다. 순위 표(넓은 쪽 약 640px)가 잘리지 않는 폭부터만 상담 창을 옆에 둔다 */
+@media (max-width: 1359px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1136,9 +1140,16 @@ thead th {
 .strong {
   color: var(--color-heading);
 }
-/* 순위 표에서는 1위 금액만 굵게, 나머지 순위는 차분하게 */
-.rank tbody tr:first-child .strong {
+/* 순위 표의 수령액은 모든 순위에서 굵게: 표에서 가장 먼저 읽어야 하는 값이다 */
+.rank .strong {
   font-weight: 700;
+}
+/* 순위 표: 거리·날짜 같은 보조 값을 아랫줄로 내려 칸을 좁힌다 → PC에서 가로 스크롤 없이 한 화면에 들어온다 */
+@media (min-width: 768px) {
+  .rank td .sub {
+    display: block;
+    margin-left: 0;
+  }
 }
 tr.desired {
   background: var(--color-background-soft);
