@@ -1008,8 +1008,10 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 }
 .conditions summary {
   cursor: pointer;
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
+  padding: var(--space-1) 0;
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  color: var(--color-heading);
 }
 .conditions .form {
   margin-top: var(--space-3);
