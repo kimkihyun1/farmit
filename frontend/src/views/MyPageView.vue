@@ -101,104 +101,114 @@ async function withdraw() {
 
 <template>
   <section class="mypage">
-    <h1>내 정보</h1>
+    <header class="page-head">
+      <h1 class="page-title">내 정보</h1>
+    </header>
 
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <LoadingSpinner v-else-if="!form" label="내 정보를 불러오는 중…" />
 
     <template v-else>
-      <div class="card account">
-        <dl>
-          <div>
-            <dt>아이디</dt>
-            <dd>{{ auth.user.username }}</dd>
-          </div>
-          <div>
-            <dt>오늘 남은 채팅</dt>
-            <!-- 관리자는 한도가 없어 null (api.md 2.1) -->
-            <dd v-if="auth.user.chat_remaining_today == null">한도 없음 (관리자)</dd>
-            <dd v-else>{{ auth.user.chat_remaining_today }} / {{ CHAT_DAILY_LIMIT }}회</dd>
-          </div>
-        </dl>
-        <BaseButton @click="logout">로그아웃</BaseButton>
-      </div>
+      <!-- 한 번에 저장하는 폼 하나를 카드 둘로 나눈다: ① 내 지역·품목 ② 비용 설정(저장 버튼) -->
+      <form class="settings" novalidate @submit.prevent="save">
+        <div class="card">
+          <h2 class="card-title">내 지역·품목</h2>
 
-      <form class="card settings" novalidate @submit.prevent="save">
-        <h2>설정</h2>
+          <fieldset>
+            <legend>위치 (시·군)</legend>
+            <div class="row">
+              <select v-model="form.sido" aria-label="시도" :class="{ invalid: first('sido') }" @change="onSidoChange">
+                <option value="" disabled>시도 선택</option>
+                <option v-for="s in sidoList" :key="s" :value="s">{{ s }}</option>
+              </select>
+              <select
+                v-model="form.sigungu"
+                aria-label="시군구"
+                :disabled="!form.sido"
+                :class="{ invalid: first('sigungu') }"
+              >
+                <option value="" disabled>시군구 선택</option>
+                <option v-for="g in sigunguList" :key="g" :value="g">{{ g }}</option>
+              </select>
+            </div>
+            <p class="msg">판매 추천에서 시장까지 거리 계산과 기상특보 알림에 씁니다.</p>
+            <p v-if="first('sido') || first('sigungu')" class="msg error">{{ first('sido') || first('sigungu') }}</p>
+          </fieldset>
 
-        <fieldset>
-          <legend>위치 (시·군)</legend>
-          <div class="row">
-            <select v-model="form.sido" aria-label="시도" :class="{ invalid: first('sido') }" @change="onSidoChange">
-              <option value="" disabled>시도 선택</option>
-              <option v-for="s in sidoList" :key="s" :value="s">{{ s }}</option>
-            </select>
-            <select
-              v-model="form.sigungu"
-              aria-label="시군구"
-              :disabled="!form.sido"
-              :class="{ invalid: first('sigungu') }"
-            >
-              <option value="" disabled>시군구 선택</option>
-              <option v-for="g in sigunguList" :key="g" :value="g">{{ g }}</option>
-            </select>
-          </div>
-          <p class="msg">판매 추천에서 시장까지 거리 계산과 기상특보 알림에 씁니다.</p>
-          <p v-if="first('sido') || first('sigungu')" class="msg error">{{ first('sido') || first('sigungu') }}</p>
-        </fieldset>
-
-        <ItemPicker v-model="form.interest_items" :error="first('interest_item_ids')" />
-
-        <div class="grid">
-          <BaseInput
-            v-model="form.transport_cost_per_km"
-            label="기본 운송비 (원/km)"
-            type="number"
-            min="0"
-            step="1"
-            inputmode="numeric"
-            :error="first('transport_cost_per_km')"
-            hint="판매 추천의 운송비 계산에 씁니다. 비우면 1톤 트럭 연료비 기준 단가로 계산합니다"
-          />
-          <BaseInput
-            v-model="form.storage_cost_per_week"
-            label="기본 보관비 (원/주)"
-            type="number"
-            min="0"
-            step="1"
-            inputmode="numeric"
-            :error="first('storage_cost_per_week')"
-            hint="저장해 두고 나중에 팔 때의 비용"
-          />
-          <BaseInput
-            v-model="form.loss_rate"
-            label="감모율 (%)"
-            type="number"
-            min="0"
-            max="99.99"
-            step="0.1"
-            inputmode="decimal"
-            :error="first('loss_rate')"
-            hint="보관하는 동안 줄어드는 비율 (0 이상 100 미만)"
-          />
+          <ItemPicker v-model="form.interest_items" :error="first('interest_item_ids')" />
         </div>
 
-        <div class="actions">
-          <p v-if="savedMessage" class="saved" role="status">{{ savedMessage }}</p>
-          <BaseButton type="submit" variant="primary" :loading="saving">저장</BaseButton>
+        <div class="card">
+          <h2 class="card-title">비용 설정</h2>
+          <div class="grid">
+            <BaseInput
+              v-model="form.transport_cost_per_km"
+              label="기본 운송비 (원/km)"
+              type="number"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              :error="first('transport_cost_per_km')"
+              hint="판매 추천의 운송비 계산에 씁니다. 비우면 1톤 트럭 연료비 기준 단가로 계산합니다"
+            />
+            <BaseInput
+              v-model="form.storage_cost_per_week"
+              label="기본 보관비 (원/주)"
+              type="number"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              :error="first('storage_cost_per_week')"
+              hint="저장해 두고 나중에 팔 때의 비용"
+            />
+            <BaseInput
+              v-model="form.loss_rate"
+              label="감모율 (%)"
+              type="number"
+              min="0"
+              max="99.99"
+              step="0.1"
+              inputmode="decimal"
+              :error="first('loss_rate')"
+              hint="보관하는 동안 줄어드는 비율 (0 이상 100 미만)"
+            />
+          </div>
+
+          <div class="actions">
+            <p v-if="savedMessage" class="saved" role="status">{{ savedMessage }}</p>
+            <BaseButton type="submit" variant="primary" :loading="saving">저장</BaseButton>
+          </div>
         </div>
       </form>
 
-      <div class="card danger-zone">
-        <h2>회원 탈퇴</h2>
-        <p class="msg">탈퇴하면 프로필·관심 품목·판매 기록·알림·채팅 기록이 모두 지워지고 되돌릴 수 없습니다.</p>
-        <BaseButton variant="danger" @click="openWithdraw">회원 탈퇴</BaseButton>
+      <!-- ③ 계정: 아이디·남은 채팅·로그아웃, 그 아래 회원 탈퇴 -->
+      <div class="card account">
+        <h2 class="card-title">계정</h2>
+        <div class="account-row">
+          <dl>
+            <div>
+              <dt>아이디</dt>
+              <dd>{{ auth.user.username }}</dd>
+            </div>
+            <div>
+              <dt>오늘 남은 채팅</dt>
+              <!-- 관리자는 한도가 없어 null (api.md 2.1) -->
+              <dd v-if="auth.user.chat_remaining_today == null">한도 없음 (관리자)</dd>
+              <dd v-else>{{ auth.user.chat_remaining_today }} / {{ CHAT_DAILY_LIMIT }}회</dd>
+            </div>
+          </dl>
+          <BaseButton @click="logout">로그아웃</BaseButton>
+        </div>
+        <div class="withdraw">
+          <p class="msg">탈퇴하면 프로필·관심 품목·판매 기록·알림·채팅 기록이 모두 지워지고 되돌릴 수 없습니다.</p>
+          <BaseButton variant="danger" @click="openWithdraw">회원 탈퇴</BaseButton>
+        </div>
       </div>
     </template>
 
     <dialog ref="dialog" class="confirm" aria-labelledby="withdraw-title">
       <form novalidate @submit.prevent="withdraw">
-        <h2 id="withdraw-title">정말 탈퇴할까요?</h2>
+        <h2 id="withdraw-title" class="card-title">정말 탈퇴할까요?</h2>
         <p>판매 기록을 포함한 개인 데이터가 모두 삭제되고 되돌릴 수 없습니다. 계속하려면 비밀번호를 입력해 주세요.</p>
         <BaseInput
           v-model="password"
@@ -222,47 +232,35 @@ async function withdraw() {
   max-width: 720px;
   margin: 0 auto;
 }
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 16px;
-}
-h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-}
 .card {
-  margin-bottom: 16px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
+  margin-bottom: var(--space-4);
 }
-.account {
+.account-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .account dl {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 32px;
+  gap: var(--space-2) var(--space-6);
 }
 dt {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 dd {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
-.settings,
+.settings .card,
+.account,
 .confirm form {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-4);
 }
 fieldset {
   border: 0;
@@ -270,23 +268,23 @@ fieldset {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
 }
 legend {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 select {
   flex: 1;
   min-width: 0;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -295,7 +293,7 @@ select {
 }
 select:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 select.invalid {
@@ -304,38 +302,40 @@ select.invalid {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px 16px;
+  gap: var(--space-3) var(--space-4);
 }
 .msg {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
-.msg.error,
-.error {
+.msg.error {
   color: var(--color-danger);
 }
 .actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .saved {
   margin-right: auto;
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
-.danger-zone {
+/* 회원 탈퇴는 같은 카드 안에서 가는 선으로만 나눈다 */
+.withdraw {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
 }
 .confirm {
   width: min(440px, calc(100% - 32px));
-  padding: 20px;
+  padding: var(--space-5);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--color-background);
   color: var(--color-text);
 }

@@ -53,7 +53,7 @@ const actions = computed(() => {
 
 <template>
   <section class="error-view">
-    <h1>{{ message.title }}</h1>
+    <h1 class="page-title">{{ message.title }}</h1>
     <p>{{ message.body }}</p>
     <div class="actions">
       <BaseButton v-for="a in actions" :key="a.label" :to="a.to" :variant="a.primary ? 'primary' : 'secondary'">
@@ -66,19 +66,18 @@ const actions = computed(() => {
 <style scoped>
 .error-view {
   max-width: 480px;
-  margin: 48px auto;
+  margin: var(--space-7) auto;
   text-align: center;
 }
+/* 제목과 설명은 한 묶음이라 전역 page-title보다 가깝게 둔다 */
 h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .actions {
-  margin-top: 24px;
+  margin-top: var(--space-5);
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 </style>

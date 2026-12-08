@@ -43,8 +43,8 @@ async function submit() {
 </script>
 
 <template>
-  <section class="auth-card">
-    <h1>로그인</h1>
+  <section class="auth-card card">
+    <h1 class="page-title">로그인</h1>
     <form novalidate @submit.prevent="submit">
       <BaseInput
         v-model.trim="username"
@@ -61,7 +61,7 @@ async function submit() {
         required
         :error="errors.password?.[0]"
       />
-      <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+      <p v-if="formError" class="form-error error" role="alert">{{ formError }}</p>
       <BaseButton type="submit" variant="primary" :loading="loading" :disabled="!username || !password">
         로그인
       </BaseButton>
@@ -76,30 +76,24 @@ async function submit() {
 <style scoped>
 .auth-card {
   max-width: 400px;
-  margin: 32px auto;
-}
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 24px;
+  margin: var(--space-6) auto;
 }
 form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .form-error {
-  color: var(--color-danger);
   font-size: var(--font-size-sm);
 }
 .switch {
-  margin-top: 24px;
+  margin-top: var(--space-5);
   text-align: center;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 .switch a {
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 </style>

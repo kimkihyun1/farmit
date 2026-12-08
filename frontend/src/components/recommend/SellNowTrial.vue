@@ -51,10 +51,10 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 </script>
 
 <template>
-  <article class="trial">
+  <article class="card trial">
     <header class="head">
       <div>
-        <h2>지금 팔면 얼마 받을까?</h2>
+        <h2 class="card-title">지금 팔면 얼마 받을까?</h2>
         <p class="muted">{{ itemName }}을(를) 지금 팔 때 시장별로 손에 남는 돈을 비교합니다.</p>
       </div>
       <form class="form" @submit.prevent="calculate">
@@ -92,7 +92,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
       </template>
 
       <!-- 서버가 준 안내 (운송비 미반영, 오래된 기준일 등) -->
-      <p v-for="w in result.meta.warnings" :key="w" class="warning">{{ w }}</p>
+      <p v-for="w in result.meta.warnings" :key="w" class="callout">{{ w }}</p>
       <div v-if="!result.meta.costs.transport_applied" class="join">
         <p>가입하고 내 위치를 넣으면 운송비까지 빼고 계산합니다. 길게는 4주 뒤까지 언제 팔지도 비교해 드립니다.</p>
         <BaseButton :to="{ name: 'signup' }">내 위치로 운송비까지 계산</BaseButton>
@@ -103,97 +103,91 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 
 <style scoped>
 .trial {
-  min-width: 0;
-  margin-bottom: 16px;
-  padding: 20px 22px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
-  box-shadow: var(--shadow-card);
+  margin-bottom: var(--space-4);
 }
 .head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-h2 {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--color-heading);
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 .muted,
 .meta {
   font-size: var(--font-size-sm);
+}
+.meta {
   color: var(--color-text-muted);
 }
 .form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .form label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 .form input {
   width: 96px;
   min-height: 40px;
-  padding: 6px 10px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
-  background: var(--color-background);
+  background: var(--color-background-soft);
   color: var(--color-text);
   font: inherit;
   text-align: right;
 }
 .form input:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
-.error {
-  color: var(--color-danger);
-}
 .rows {
-  margin-top: 6px;
+  margin-top: var(--space-1);
   padding: 0;
   list-style: none;
 }
 .rows li {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto auto;
-  gap: 0 12px;
+  gap: 0 var(--space-3);
   align-items: baseline;
-  padding: 10px 0;
+  padding: var(--space-3) 0;
 }
 .rows li + li {
   border-top: 1px solid var(--color-border);
 }
 .rank-no {
   font-size: var(--font-size-sm);
-  font-weight: 700;
-  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
 }
 .market {
-  font-weight: 600;
   color: var(--color-heading);
   overflow-wrap: anywhere;
 }
+/* 1위 시장과 그 실수령액만 강조하고 나머지 순위는 차분하게 */
+.rows li:first-child .rank-no {
+  font-weight: 700;
+  color: var(--color-primary);
+}
+.rows li:first-child .market {
+  font-weight: 700;
+}
+.rows li:first-child .net {
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  color: var(--color-primary);
+}
 .badge {
-  margin-left: 4px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--color-background-mute);
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--color-text-muted);
+  margin-left: var(--space-1);
 }
 .price {
   font-size: var(--font-size-sm);
@@ -206,23 +200,19 @@ h2 {
   font-variant-numeric: tabular-nums;
   color: var(--color-heading);
 }
-.warning {
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--color-background-mute);
-  font-size: var(--font-size-sm);
+.callout {
+  margin-top: var(--space-2);
 }
 .join {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 12px 14px;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
-  background: var(--color-primary-soft);
+  background: var(--color-background-soft);
   font-size: var(--font-size-sm);
 }
 .join p {

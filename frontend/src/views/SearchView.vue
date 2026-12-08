@@ -107,7 +107,9 @@ watch(
 
 <template>
   <section class="search-view">
-    <h1>검색</h1>
+    <header class="page-head">
+      <h1 class="page-title">검색</h1>
+    </header>
 
     <form class="search-form" role="search" @submit.prevent="submit">
       <input
@@ -133,7 +135,7 @@ watch(
           :class="{ active: tab === t.key }"
           @click="selectTab(t.key)"
         >
-          {{ t.label }} <span v-if="!loading" class="count">{{ counts[t.key] }}</span>
+          {{ t.label }} <span v-if="!loading" class="badge">{{ counts[t.key] }}</span>
         </button>
       </div>
 
@@ -149,8 +151,8 @@ watch(
             description="이름의 일부만 넣어 보거나, 보도자료 탭을 확인해 보세요."
           />
           <template v-else>
-            <h2 v-if="items.length">품목 <small>{{ items.length }}</small></h2>
-            <ul v-if="items.length" class="list">
+            <h2 v-if="items.length" class="card-title">품목 <small>{{ items.length }}</small></h2>
+            <ul v-if="items.length" class="list card">
               <li v-for="it in items" :key="it.item_id">
                 <div>
                   <strong>{{ it.name }}</strong> <span class="muted">{{ it.category }}</span>
@@ -161,8 +163,8 @@ watch(
                 </div>
               </li>
             </ul>
-            <h2 v-if="markets.length">시장 <small>{{ markets.length }}</small></h2>
-            <ul v-if="markets.length" class="list">
+            <h2 v-if="markets.length" class="card-title">시장 <small>{{ markets.length }}</small></h2>
+            <ul v-if="markets.length" class="list card">
               <li v-for="m in markets" :key="m.market_id">
                 <div>
                   <strong>{{ m.name }}</strong> <span class="muted">{{ m.sido }}</span>
@@ -183,7 +185,7 @@ watch(
             description="농림축산식품부·농촌진흥청 보도자료에서 찾습니다. 다른 낱말로 찾아 보세요."
           />
           <template v-else>
-            <ul class="press">
+            <ul class="press card">
               <li v-for="p in press" :key="p.url">
                 <!-- 본문은 저장하지 않으므로 원문(정책브리핑)으로 연다 -->
                 <a :href="p.url" target="_blank" rel="noopener noreferrer" class="press-title">{{ p.title }}</a>
@@ -194,7 +196,7 @@ watch(
             <div v-if="hasMorePress" class="more">
               <BaseButton :loading="loadingMore" @click="loadMorePress">더 보기</BaseButton>
             </div>
-            <p v-if="pressMeta?.license" class="muted license">출처: {{ pressMeta.license }}</p>
+            <p v-if="pressMeta?.license" class="footnote">출처: {{ pressMeta.license }}</p>
           </template>
         </div>
       </template>
@@ -203,45 +205,39 @@ watch(
 </template>
 
 <style scoped>
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 16px;
-}
 .search-form {
   display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 .search-form input {
   flex: 1;
   min-width: 0;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
-  background: var(--color-background-soft);
+  background: var(--color-background); /* 페이지 바탕 위에 바로 놓여 카드 바탕색을 쓴다 */
   color: var(--color-text);
   font: inherit;
 }
 .search-form input:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 .muted {
-  color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
   border-bottom: 1px solid var(--color-border);
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .tabs button {
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-3);
   border: 0;
   border-bottom: 3px solid transparent;
   background: none;
@@ -252,84 +248,69 @@ h1 {
 .tabs button.active {
   border-bottom-color: var(--color-primary);
   color: var(--color-heading);
-  font-weight: 600;
+  font-weight: 700;
 }
 .tabs button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
-.count {
-  display: inline-block;
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--color-background-mute);
-  font-size: 0.75rem;
-}
 h2 {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  margin: 8px 0;
+  margin-bottom: var(--space-2);
 }
 h2 small {
   color: var(--color-text-muted);
   font-weight: 400;
 }
-.list {
+/* 목록 카드: 줄마다 가는 선으로 나누므로 카드 위아래 패딩은 줄 패딩에 맡긴다 */
+.list,
+.press {
   list-style: none;
-  padding: 0;
-  margin-bottom: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  padding: 0 var(--space-4);
+}
+.list {
+  margin-bottom: var(--space-4);
 }
 .list li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
-  padding: 10px 12px;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0;
   border-bottom: 1px solid var(--color-border);
 }
-.list li:last-child {
+.list li:last-child,
+.press li:last-child {
   border-bottom: 0;
 }
 .links {
   display: flex;
-  gap: 12px;
+  gap: var(--space-3);
   font-size: var(--font-size-sm);
 }
 .links a,
 .press-title {
   color: var(--color-primary);
 }
-.press {
-  list-style: none;
-  padding: 0;
-}
 .press li {
-  padding: 12px 0;
+  padding: var(--space-3) 0;
   border-bottom: 1px solid var(--color-border);
 }
 .press-title {
-  font-weight: 600;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 .summary {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
 .more {
-  margin-top: 12px;
+  margin-top: var(--space-4);
   text-align: center;
 }
-.license {
-  margin-top: 12px;
-}
 .error {
-  color: var(--color-danger);
   font-size: var(--font-size-sm);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 </style>

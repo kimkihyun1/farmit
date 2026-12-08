@@ -16,7 +16,7 @@ import { RouterLink } from 'vue-router'
 <style scoped>
 .app-footer {
   border-top: 1px solid var(--color-border);
-  padding: 16px;
+  padding: var(--space-4);
   font-size: var(--font-size-sm);
 }
 nav {
@@ -24,9 +24,9 @@ nav {
   margin: 0 auto;
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: var(--space-4);
 }
 a {
-  color: var(--color-text);
+  color: var(--color-text-muted);
 }
 </style>

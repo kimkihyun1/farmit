@@ -24,7 +24,7 @@ const toast = useToastStore()
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   z-index: 1000;
 }
 /* 모바일에서는 하단 탭 바(60px) 위로 올린다 */
@@ -34,7 +34,7 @@ const toast = useToastStore()
   }
 }
 .toast {
-  padding: 10px 16px;
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
   background: var(--color-toast-background);
   color: var(--color-toast-text);

@@ -17,25 +17,25 @@ defineProps({
 
 <style scoped>
 .empty-state {
-  padding: 40px 16px;
-  border: 1px dashed var(--color-border-hover);
-  border-radius: var(--radius);
+  padding: var(--space-7) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-background-soft);
   text-align: center;
 }
 .title {
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 .description {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   color: var(--color-text-muted);
 }
 .actions {
-  margin-top: 16px;
+  margin-top: var(--space-4);
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 </style>

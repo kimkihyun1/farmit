@@ -122,7 +122,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
     </button>
 
     <!-- click.prevent: <label> 안에 놓였을 때 목록의 빈 곳을 눌러도 label이 버튼을 다시 눌러 닫지 않게 -->
-    <div v-if="open" ref="panelEl" class="panel" :style="{ left: `${-shift}px` }" @click.prevent>
+    <div v-if="open" ref="panelEl" class="dropdown" :style="{ left: `${-shift}px` }" @click.prevent>
       <input
         ref="searchEl"
         type="search"
@@ -176,11 +176,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
   min-width: 120px;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -192,7 +192,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 .trigger:focus-visible {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 .trigger.invalid {
@@ -210,13 +210,14 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 .caret {
   color: var(--color-text-muted);
 }
-.panel {
+/* 전역 .panel(카드 묶음 판)과 겹치지 않게 dropdown이라 부른다 */
+.dropdown {
   position: absolute;
   top: calc(100% + 4px);
   z-index: 20;
   width: 280px;
   max-width: calc(100vw - 32px);
-  padding: 8px;
+  padding: var(--space-2);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background);
@@ -228,7 +229,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 .search {
   width: 100%;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -237,19 +238,19 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 .search:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 .list {
   list-style: none;
-  margin: 6px 0 0;
+  margin: var(--space-1) 0 0;
   padding: 0;
   max-height: 300px;
   overflow-y: auto;
 }
 .group {
-  padding: 10px 8px 2px;
-  font-size: 1.05rem; /* 선택지 이름(1rem)보다 살짝 크게 */
+  padding: var(--space-3) var(--space-2) 2px;
+  font-size: var(--font-size-md); /* 선택지 이름(1rem)보다 살짝 크게 */
   font-weight: 700;
   color: var(--color-heading);
 }
@@ -273,19 +274,19 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 .pick {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px 6px 16px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   color: var(--color-text);
   text-align: left;
 }
 .star {
-  padding: 6px 12px;
+  padding: var(--space-2) var(--space-3);
   color: var(--color-text-muted);
 }
 .star.on {
   color: var(--color-primary);
 }
 .pick[aria-current] {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-primary);
 }
 .pick:focus-visible,
@@ -295,8 +296,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   border-radius: var(--radius);
 }
 .msg {
-  margin: 6px 0 0;
-  padding: 0 8px;
+  margin: var(--space-1) 0 0;
+  padding: 0 var(--space-2);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }

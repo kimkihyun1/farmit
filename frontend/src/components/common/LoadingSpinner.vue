@@ -19,7 +19,7 @@ defineProps({
 .loading {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--color-text-muted);
 }
 .spinner {
@@ -36,15 +36,6 @@ defineProps({
   height: 16px;
   border-width: 2px;
   border-top-color: currentColor;
-}
-/* 화면에는 안 보이고 화면 읽기 프로그램만 읽는 글자 */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }
 @keyframes spin {
   to {

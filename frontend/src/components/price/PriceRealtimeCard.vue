@@ -60,7 +60,7 @@ const fmt = (v) => (v == null ? '-' : Math.round(v).toLocaleString('ko-KR'))
 <template>
   <div class="realtime">
     <div class="head">
-      <h2>당일 경매가 <span class="badge">확정 전</span> <small>(원/kg)</small></h2>
+      <h2 class="card-title">당일 경매가 <span class="badge">확정 전</span> <small>(원/kg)</small></h2>
       <button
         type="button"
         class="refresh"
@@ -82,7 +82,7 @@ const fmt = (v) => (v == null ? '-' : Math.round(v).toLocaleString('ko-KR'))
     </p>
 
     <LoadingSpinner v-if="loading && !rows.length" label="당일 경매가를 불러오는 중…" />
-    <p v-else-if="notReady" class="notice">{{ notReady }} 경매는 보통 새벽부터 오전 11시쯤까지 열립니다.</p>
+    <p v-else-if="notReady" class="callout">{{ notReady }} 경매는 보통 새벽부터 오전 11시쯤까지 열립니다.</p>
     <p v-else-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
     <div v-else-if="rows.length" class="scroll">
     <table>
@@ -114,7 +114,7 @@ const fmt = (v) => (v == null ? '-' : Math.round(v).toLocaleString('ko-KR'))
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 /* 새로고침: 둥근 화살표 아이콘 버튼. 불러오는 동안 돈다 */
 .refresh {
@@ -131,7 +131,7 @@ const fmt = (v) => (v == null ? '-' : Math.round(v).toLocaleString('ko-KR'))
   cursor: pointer;
 }
 .refresh:hover:not(:disabled) {
-  background: var(--color-background-soft, rgba(0, 0, 0, 0.05));
+  background: var(--color-background-soft);
   color: var(--color-primary);
 }
 .refresh:disabled {
@@ -159,37 +159,15 @@ const fmt = (v) => (v == null ? '-' : Math.round(v).toLocaleString('ko-KR'))
     animation: none;
   }
 }
-h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-}
 h2 small {
   font-size: var(--font-size-sm);
   font-weight: 400;
   color: var(--color-text-muted);
 }
-.badge {
-  padding: 1px 8px;
-  border: 1px solid var(--color-border-hover);
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  vertical-align: middle;
-  color: var(--color-text-muted);
-}
 .sub {
-  margin: 4px 0 12px;
+  margin: var(--space-1) 0 var(--space-3);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-}
-.notice {
-  padding: 16px;
-  border: 1px dashed var(--color-border-hover);
-  border-radius: var(--radius);
-  color: var(--color-text-muted);
-}
-.error {
-  color: var(--color-danger);
 }
 /* 시장이 많아도 옆 시장 비교 칸과 높이가 비슷하게: 표만 스크롤, 머리줄은 고정 */
 .scroll {
@@ -208,18 +186,18 @@ thead th {
 }
 th,
 td {
-  padding: 10px 8px;
+  padding: var(--space-3) var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
 }
 thead th {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
 }
+/* 위 th, td의 왼쪽 정렬이 전역 .num보다 우선하므로 오른쪽 정렬만 다시 적는다 */
 .num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .status {
   font-size: var(--font-size-sm);
@@ -228,14 +206,14 @@ thead th {
 /* 최근 1시간 안에 낙찰이 있는 시장만 강조하고 초록 점을 붙인다 */
 .status.active {
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 .status.active::before {
   content: '';
   display: inline-block;
   width: 6px;
   height: 6px;
-  margin-right: 4px;
+  margin-right: var(--space-1);
   border-radius: 50%;
   background: currentColor;
   vertical-align: middle;

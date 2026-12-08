@@ -130,12 +130,34 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 
 <template>
   <section class="sales-view">
-    <div class="title-row">
-      <h1>판매 기록</h1>
+    <header class="page-head">
+      <h1 class="page-title">판매 기록</h1>
       <BaseButton v-if="!editing" variant="primary" @click="openForm()">기록 추가</BaseButton>
-    </div>
+    </header>
 
     <p v-if="codesError" class="error" role="alert">{{ codesError }}</p>
+    <!-- 합계는 페이지가 아니라 기간 전체 (api.md 2.6 meta) -->
+    <dl v-if="meta" class="stat-row">
+      <div class="card">
+        <dt class="stat-label">받은 금액 합계</dt>
+        <dd class="stat-value">{{ fmt(meta.total_amount_won) }}<span class="stat-unit">원</span></dd>
+        <dd class="stat-meta">{{ rangeText }}</dd>
+      </div>
+      <div class="card">
+        <dt class="stat-label">총 물량</dt>
+        <dd class="stat-value">{{ fmt(meta.total_volume_kg, 1) }}<span class="stat-unit">kg</span></dd>
+        <dd class="stat-meta">{{ fmt(meta.total) }}건</dd>
+      </div>
+      <div class="card">
+        <dt class="stat-label">시장 평균 대비</dt>
+        <template v-if="report?.overall">
+          <dd class="stat-value">{{ formatVsAvg(report.overall.vs_avg_pct).text }}</dd>
+          <dd class="stat-meta">비교한 기록 {{ report.compared }}건</dd>
+        </template>
+        <dd v-else class="stat-meta">비교할 기록이 아직 없습니다</dd>
+      </div>
+    </dl>
+
     <div v-if="editing" ref="formCard" class="card form-card">
       <!-- key: 다른 기록을 수정하러 바꾸면 폼을 새로 만들어 입력값을 다시 채운다 -->
       <SaleForm
@@ -158,39 +180,77 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
       <button type="button" class="close" aria-label="닫기" @click="result = null">×</button>
     </div>
 
-    <div class="group" role="radiogroup" aria-label="기간">
-      <span>기간</span>
-      <div class="segmented">
-        <label v-for="r in SALE_RANGES" :key="r.value" :class="{ active: rangeValue === r.value }">
-          <input v-model="rangeValue" type="radio" name="range" :value="r.value" />
-          {{ r.label }}
-        </label>
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">기록 목록</h2>
+        <div class="segmented" role="radiogroup" aria-label="기간">
+          <label v-for="r in SALE_RANGES" :key="r.value" :class="{ active: rangeValue === r.value }">
+            <input v-model="rangeValue" type="radio" name="range" :value="r.value" />
+            {{ r.label }}
+          </label>
+        </div>
       </div>
-    </div>
+      <LoadingSpinner v-if="loading && !rows.length" label="판매 기록을 불러오는 중…" />
+      <p v-else-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+      <EmptyState
+        v-else-if="!rows.length"
+        title="이 기간에는 판매 기록이 없습니다"
+        description="기간을 늘려 보거나 판매 기록을 추가해 보세요."
+      >
+        <BaseButton v-if="!editing" @click="openForm()">기록 추가</BaseButton>
+      </EmptyState>
+      <div v-else class="table-wrap" :class="{ dim: loading }">
+        <table class="stack-on-mobile">
+          <thead>
+            <tr>
+              <th scope="col">날짜</th>
+              <th scope="col">시장</th>
+              <th scope="col">품목</th>
+              <th scope="col">등급</th>
+              <th scope="col" class="num">물량</th>
+              <th scope="col" class="num">받은 금액</th>
+              <th scope="col" class="num">kg당</th>
+              <th scope="col" class="num">평균 대비</th>
+              <th scope="col"><span class="sr-only">수정</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in rows" :key="r.id">
+              <td class="nowrap" data-label="날짜">{{ r.sale_date }}</td>
+              <td data-label="시장">{{ r.market_name }}</td>
+              <td data-label="품목">{{ r.item_name }}</td>
+              <td data-label="등급">{{ gradeLabel(r.grade) }}</td>
+              <td class="num" data-label="물량">{{ fmt(r.volume_kg, 1) }}kg</td>
+              <td class="num" data-label="받은 금액">{{ fmt(r.amount_won) }}원</td>
+              <td class="num" data-label="kg당">{{ fmt(r.unit_price) }}원</td>
+              <td class="num" :class="`vs ${formatVsAvg(r.vs_avg_pct).tone}`" data-label="평균 대비">
+                {{ formatVsAvg(r.vs_avg_pct).text }}
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="link"
+                  :aria-label="`${r.sale_date} ${r.market_name} ${r.item_name} 기록 수정`"
+                  @click="openForm(r)"
+                >
+                  수정
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-    <!-- 합계는 페이지가 아니라 기간 전체 (api.md 2.6 meta) -->
-    <dl v-if="meta" class="totals">
-      <div>
-        <dt>기간</dt>
-        <dd>{{ rangeText }}</dd>
-      </div>
-      <div>
-        <dt>건수</dt>
-        <dd>{{ fmt(meta.total) }}건</dd>
-      </div>
-      <div>
-        <dt>총 물량</dt>
-        <dd>{{ fmt(meta.total_volume_kg, 1) }}kg</dd>
-      </div>
-      <div>
-        <dt>받은 금액 합계</dt>
-        <dd>{{ fmt(meta.total_amount_won) }}원</dd>
-      </div>
-    </dl>
+      <nav v-if="totalPages > 1" class="pager" aria-label="페이지">
+        <button type="button" :disabled="page <= 1 || loading" @click="page--">이전</button>
+        <span>{{ page }} / {{ totalPages }}</span>
+        <button type="button" :disabled="page >= totalPages || loading" @click="page++">다음</button>
+      </nav>
+    </div>
 
     <!-- 판매 성적 리포트 (REQ-SAL-005): 기간 전체를 월별·시장별로, 물량 가중 평균 -->
     <section v-if="report || reportError" class="card report" aria-labelledby="report-title">
-      <h2 id="report-title">내 판매 성적<InfoTip term="payRatio" /></h2>
+      <h2 id="report-title" class="card-title">내 판매 성적<InfoTip term="payRatio" /></h2>
       <p v-if="reportError" class="error" role="alert">판매 성적을 불러오지 못했습니다.</p>
       <p v-else-if="report.total < REPORT_MIN_RECORDS" class="hint">
         이 기간에 기록을 {{ REPORT_MIN_RECORDS }}건 이상 넣으면 시장 평균 대비 받은 가격을 월별·시장별로 보여 드려요.
@@ -252,111 +312,32 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
         </div>
       </template>
     </section>
-
-    <div class="card">
-      <LoadingSpinner v-if="loading && !rows.length" label="판매 기록을 불러오는 중…" />
-      <p v-else-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
-      <EmptyState
-        v-else-if="!rows.length"
-        title="이 기간에는 판매 기록이 없습니다"
-        description="기간을 늘려 보거나 판매 기록을 추가해 보세요."
-      >
-        <BaseButton v-if="!editing" variant="primary" @click="openForm()">기록 추가</BaseButton>
-      </EmptyState>
-      <div v-else class="table-wrap" :class="{ dim: loading }">
-        <table class="stack-on-mobile">
-          <thead>
-            <tr>
-              <th scope="col">날짜</th>
-              <th scope="col">시장</th>
-              <th scope="col">품목</th>
-              <th scope="col">등급</th>
-              <th scope="col" class="num">물량</th>
-              <th scope="col" class="num">받은 금액</th>
-              <th scope="col" class="num">kg당</th>
-              <th scope="col" class="num">평균 대비</th>
-              <th scope="col"><span class="sr-only">수정</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="r in rows" :key="r.id">
-              <td class="nowrap" data-label="날짜">{{ r.sale_date }}</td>
-              <td data-label="시장">{{ r.market_name }}</td>
-              <td data-label="품목">{{ r.item_name }}</td>
-              <td data-label="등급">{{ gradeLabel(r.grade) }}</td>
-              <td class="num" data-label="물량">{{ fmt(r.volume_kg, 1) }}kg</td>
-              <td class="num" data-label="받은 금액">{{ fmt(r.amount_won) }}원</td>
-              <td class="num" data-label="kg당">{{ fmt(r.unit_price) }}원</td>
-              <td class="num" :class="`vs ${formatVsAvg(r.vs_avg_pct).tone}`" data-label="평균 대비">
-                {{ formatVsAvg(r.vs_avg_pct).text }}
-              </td>
-              <td>
-                <button
-                  type="button"
-                  class="link"
-                  :aria-label="`${r.sale_date} ${r.market_name} ${r.item_name} 기록 수정`"
-                  @click="openForm(r)"
-                >
-                  수정
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <nav v-if="totalPages > 1" class="pager" aria-label="페이지">
-        <button type="button" :disabled="page <= 1 || loading" @click="page--">이전</button>
-        <span>{{ page }} / {{ totalPages }}</span>
-        <button type="button" :disabled="page >= totalPages || loading" @click="page++">다음</button>
-      </nav>
-    </div>
   </section>
 </template>
 
 <style scoped>
-.title-row {
-  display: flex;
+.card-head {
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-}
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 16px;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-heading);
 }
 .segmented {
   display: flex;
   flex-wrap: wrap;
-  align-self: flex-start;
+  gap: 2px;
+  font-size: var(--font-size-sm);
+  padding: 2px;
   border: 1px solid var(--color-border-hover);
-  border-radius: var(--radius);
-  overflow: hidden;
+  border-radius: var(--radius-pill);
 }
 .segmented label {
-  padding: 9px 12px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
   font-weight: 400;
   color: var(--color-text);
   cursor: pointer;
-  border-right: 1px solid var(--color-border);
-}
-.segmented label:last-child {
-  border-right: 0;
 }
 .segmented label.active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-heading);
+  color: var(--color-background);
 }
 .segmented label:has(input:focus-visible) {
   box-shadow: var(--focus-ring);
@@ -366,51 +347,26 @@ h1 {
   opacity: 0;
   pointer-events: none;
 }
-.totals {
+.stat-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.totals > div {
-  padding: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-}
-.totals dt {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-.totals dd {
-  font-weight: 600;
-  color: var(--color-heading);
-  font-variant-numeric: tabular-nums;
-}
-.card {
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 .report {
-  margin-bottom: 16px;
-}
-.report h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  margin-top: var(--space-4);
 }
 .report h3 {
-  margin: 16px 0 4px;
+  margin: var(--space-4) 0 var(--space-1);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text-muted);
 }
 .overall {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .hint {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
@@ -422,8 +378,8 @@ h1 {
   display: grid;
   grid-template-columns: 4.5em minmax(0, 1fr) 5.5em; /* 달 · 막대 · 값. 막대 칸만 줄어든다 */
   align-items: center;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
 }
 .bars .month,
 .bars .value {
@@ -464,7 +420,7 @@ table {
 }
 th,
 td {
-  padding: 10px 8px;
+  padding: var(--space-3) var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   white-space: nowrap;
@@ -472,19 +428,19 @@ td {
 thead th {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
 }
+/* 위 th, td의 왼쪽 정렬이 전역 .num보다 우선하므로 오른쪽 정렬만 다시 적는다 */
 .num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .vs.up {
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 .vs.down {
   color: var(--color-danger);
-  font-weight: 600;
+  font-weight: 700;
 }
 .vs.none {
   color: var(--color-text-muted);
@@ -494,12 +450,12 @@ thead th {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  margin-top: 12px;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
 }
 .pager button {
   min-height: 36px;
-  padding: 4px 12px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -512,20 +468,19 @@ thead th {
   cursor: not-allowed;
 }
 .form-card {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .result {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  border: 1px solid var(--color-primary);
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
-  background: var(--color-background-soft);
+  background: var(--color-primary-soft);
 }
 .result.deleted {
-  border-color: var(--color-border-hover);
+  background: var(--color-background-mute);
 }
 .result p {
   flex: 1;
@@ -538,22 +493,12 @@ thead th {
   cursor: pointer;
 }
 .close {
-  font-size: 1.25rem;
+  font-size: var(--font-size-lg);
   line-height: 1;
   color: var(--color-text-muted);
 }
 .link {
   color: var(--color-primary);
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-.error {
-  color: var(--color-danger);
 }
 .dim {
   opacity: 0.5;

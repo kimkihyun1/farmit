@@ -1,9 +1,11 @@
 <script setup>
 import { RouterLink, useRoute } from 'vue-router'
+import { isPage } from '@/constants/navigation'
 import { useNav } from './useNav'
 
-// 메뉴 안의 하위 탭 (docs/screens.md 1절). 예: 시세 = 가격 통계 · 날씨·사건 뒤 가격.
-// 보이는 화면이 2개 이상인 메뉴에서만 본문 위에 보인다. 품목은 stores/currentItem이 이어 주므로 주소에 싣지 않는다.
+// 모바일(768px 미만)에서 묶음 안 화면을 고르는 탭 (docs/screens.md 1절). 예: 시세 = 가격 통계 · 날씨·사건 뒤 가격.
+// PC에서는 옆 메뉴에 모든 화면이 펼쳐져 있어 숨긴다. 보이는 화면이 2개 이상인 묶음에서만 나온다.
+// 품목은 stores/currentItem이 이어 주므로 주소에 싣지 않는다.
 const route = useRoute()
 const { current } = useNav()
 </script>
@@ -15,8 +17,8 @@ const { current } = useNav()
       :key="p.name"
       :to="{ name: p.name }"
       class="tab"
-      :class="{ active: route.name === p.name }"
-      :aria-current="route.name === p.name ? 'page' : undefined"
+      :class="{ active: isPage(p, route.name) }"
+      :aria-current="isPage(p, route.name) ? 'page' : undefined"
     >
       {{ p.label }}
     </RouterLink>
@@ -24,24 +26,20 @@ const { current } = useNav()
 </template>
 
 <style scoped>
+/* 선 탭 (SEED Tabs): 아래 가는 선 위에, 지금 화면만 짙은 글자 + 2px 선 */
 .section-tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 20px;
-  padding: 4px;
-  width: fit-content;
-  max-width: 100%;
+  display: none;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
   overflow-x: auto;
-  border-radius: 999px;
-  background: var(--color-background-mute);
+  box-shadow: inset 0 -1px 0 var(--color-border); /* 테두리 대신 안쪽 선: 탭의 2px 선이 그 위에 겹친다 */
 }
 .tab {
   flex: none;
-  padding: 6px 16px;
-  border-radius: 999px;
+  padding: var(--space-2) 0;
+  border-bottom: 2px solid transparent;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -49,8 +47,12 @@ const { current } = useNav()
   color: var(--color-heading);
 }
 .tab.active {
-  background: var(--color-background);
+  border-bottom-color: var(--color-heading);
   color: var(--color-heading);
-  box-shadow: 0 1px 3px rgba(42, 33, 22, 0.12);
+}
+@media (max-width: 767px) {
+  .section-tabs {
+    display: flex;
+  }
 }
 </style>
