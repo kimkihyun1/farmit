@@ -84,18 +84,18 @@ fieldset {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
 }
 legend {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .search {
   min-width: 0;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -104,7 +104,7 @@ legend {
 }
 .search:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 .msg {
@@ -119,14 +119,14 @@ legend {
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
 }
 .chips li {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 4px 2px 10px;
-  border-radius: 999px;
+  gap: var(--space-1);
+  padding: 2px var(--space-1) 2px var(--space-3);
+  border-radius: var(--radius-pill);
   background: var(--color-background-mute);
 }
 .chips button {
@@ -135,7 +135,7 @@ legend {
   color: var(--color-text-muted);
   font-size: var(--font-size-md);
   line-height: 1;
-  padding: 4px 6px;
+  padding: var(--space-1) var(--space-2);
   cursor: pointer;
 }
 .results {
@@ -149,7 +149,7 @@ legend {
 .results button {
   width: 100%;
   text-align: left;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 0;
   background: none;
   color: var(--color-text);

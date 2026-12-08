@@ -114,8 +114,8 @@ const first = (field) => errors.value[field]?.[0] ?? ''
 </script>
 
 <template>
-  <section class="auth-card">
-    <h1>회원가입</h1>
+  <section class="auth-card card">
+    <h1 class="page-title">회원가입</h1>
     <form novalidate @submit.prevent="submit">
       <div class="with-button">
         <BaseInput
@@ -202,28 +202,23 @@ const first = (field) => errors.value[field]?.[0] ?? ''
 <style scoped>
 .auth-card {
   max-width: 480px;
-  margin: 32px auto;
-}
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 24px;
+  margin: var(--space-6) auto;
 }
 form {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-4);
 }
 .with-button {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .with-button > :first-child {
   flex: 1;
 }
 .with-button > button {
-  margin-top: 24px; /* 이름표 높이만큼 내려 입력칸과 줄을 맞춘다 */
+  margin-top: var(--space-5); /* 이름표 높이만큼 내려 입력칸과 줄을 맞춘다 */
   flex-shrink: 0;
 }
 fieldset {
@@ -232,23 +227,23 @@ fieldset {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
 }
 legend {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 select {
   flex: 1;
   min-width: 0;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -257,7 +252,7 @@ select {
 }
 select:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 select.invalid {
@@ -273,19 +268,19 @@ select.invalid {
 .agree label {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
   cursor: pointer;
 }
 .agree input {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .agree a,
 .switch a {
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 .switch {
-  margin-top: 24px;
+  margin-top: var(--space-5);
   text-align: center;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);

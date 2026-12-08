@@ -90,7 +90,7 @@ async function remove() {
 
 <template>
   <form class="sale-form" novalidate @submit.prevent="save">
-    <h2>{{ isEdit ? '판매 기록 수정' : '판매 기록 추가' }}</h2>
+    <h2 class="card-title">{{ isEdit ? '판매 기록 수정' : '판매 기록 추가' }}</h2>
     <p v-if="formError" class="error" role="alert">{{ formError }}</p>
 
     <div class="grid">
@@ -155,28 +155,26 @@ async function remove() {
 
 <style scoped>
 h2 {
-  margin-bottom: 12px;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  margin-bottom: var(--space-3);
 }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px 16px;
+  gap: var(--space-3) var(--space-4);
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 label {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 select {
   min-height: 40px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -185,7 +183,7 @@ select {
 }
 select:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 select.invalid {
@@ -194,18 +192,14 @@ select.invalid {
 .msg {
   font-size: var(--font-size-sm);
 }
-.msg.error,
 .error {
-  color: var(--color-danger);
-}
-.error {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
 }
 .spacer {
   flex: 1;

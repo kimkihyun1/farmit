@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useThemeStore } from '@/stores/theme'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
@@ -13,7 +13,7 @@ import {
 import { CanvasRenderer } from 'echarts/renderers'
 
 // 가격 추이 차트 (SCR-004, REQ-PRC-001·002).
-// 한눈에 보이게: 위 요약 숫자(최근 평균가·기간 변화·전년 대비) + 위 칸 가격 선 + 아래 칸 물량 막대.
+// 한눈에 보이게: 위 칸 가격 선 + 아래 칸 물량 막대. (요약 숫자는 화면 맨 위 숫자 줄, views/PriceView.vue)
 // 가격과 물량은 단위가 달라 한 칸에 축 두 개로 겹치면 읽기 어렵다 → 칸을 나누고 x축만 같이 쓴다.
 // 최저~최고는 띠로 그리되 처음엔 숨긴다 (최고가 튀는 날이 많아 평균 선이 납작해지기 때문, 범례로 켤 수 있다).
 // 주식 차트처럼 본다: 마우스 휠로 확대·축소, 오른쪽 버튼(또는 왼쪽 버튼·터치)으로 끌어 좌우 이동.
@@ -61,23 +61,8 @@ const fmt = (v) => Math.round(v).toLocaleString('ko-KR')
 const won = (v) => (v == null ? '-' : `${fmt(v)}원`)
 const kg = (v) => (v == null ? '-' : `${fmt(v)}kg`)
 
-// ── 요약 숫자 ── 고른 기간(viewStart 이후)만으로 계산한다. 차트를 끌어도 바뀌지 않는다
-const traded = computed(() => props.rows.filter((r) => r.avg_price != null && r.period >= props.viewStart))
-const latest = computed(() => traded.value.at(-1) ?? null)
 // 변화율(%). 기준이 없으면 null
 const pct = (now, base) => (now == null || !base ? null : ((now - base) / base) * 100)
-const summary = computed(() => {
-  const last = latest.value
-  if (!last) return null
-  const first = traded.value[0]
-  return {
-    period: last.period,
-    price: last.avg_price,
-    sinceStart: traded.value.length > 1 ? pct(last.avg_price, first.avg_price) : null,
-    startPeriod: first.period,
-    vsLastYear: pct(last.avg_price, last.last_year_avg_price),
-  }
-})
 function change(v) {
   if (v == null) return { text: '비교 없음', cls: 'flat' }
   const r = Math.round(v * 10) / 10
@@ -314,20 +299,6 @@ watch(() => [props.periods, props.rows, props.forecast, props.viewStart], render
 
 <template>
   <div>
-    <dl v-if="summary" class="summary">
-      <div class="tile main">
-        <dt>최근 평균가 <small>{{ summary.period }}</small></dt>
-        <dd>{{ fmt(summary.price) }}<span class="unit">원/kg</span></dd>
-      </div>
-      <div class="tile">
-        <dt>기간 처음 대비 <small>{{ summary.startPeriod }}</small></dt>
-        <dd :class="change(summary.sinceStart).cls">{{ change(summary.sinceStart).text }}</dd>
-      </div>
-      <div class="tile">
-        <dt>전년 같은 시기 대비</dt>
-        <dd :class="change(summary.vsLastYear).cls">{{ change(summary.vsLastYear).text }}</dd>
-      </div>
-    </dl>
     <!-- 오른쪽 버튼은 차트 이동에 쓰므로 브라우저 메뉴를 띄우지 않는다 -->
     <div
       ref="el"
@@ -337,7 +308,7 @@ watch(() => [props.periods, props.rows, props.forecast, props.viewStart], render
       @mousedown="onPanStart"
       @contextmenu.prevent
     ></div>
-    <p class="hint">
+    <p class="footnote">
       마우스 휠로 확대·축소, 오른쪽 버튼(또는 왼쪽 버튼)으로 끌어 이동합니다. 오른쪽으로 끌면 고른 기간보다 앞선 과거(5년 전까지)도
       볼 수 있습니다.
       <template v-if="forecast.some((f) => f.kind === 'backtest')">
@@ -349,66 +320,8 @@ watch(() => [props.periods, props.rows, props.forecast, props.viewStart], render
 </template>
 
 <style scoped>
-.summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.tile {
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-}
-.tile dt {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-.tile dt small {
-  margin-left: 4px;
-  font-size: 0.75rem;
-}
-.tile dd {
-  margin: 2px 0 0;
-  font-size: var(--font-size-lg);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-heading);
-}
-.tile.main dd {
-  color: var(--color-primary);
-}
-.unit {
-  margin-left: 2px;
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-  color: var(--color-text-muted);
-}
-dd.up {
-  color: var(--color-up);
-}
-dd.down {
-  color: var(--color-down);
-}
-dd.flat {
-  color: var(--color-text-muted);
-  font-weight: 400;
-}
 .chart {
   width: 100%;
   height: 420px;
-}
-.hint {
-  margin-top: 4px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-@media (max-width: 479px) {
-  .summary {
-    grid-template-columns: 1fr;
-  }
-  .tile dd {
-    font-size: var(--font-size-md, 1rem);
-  }
 }
 </style>

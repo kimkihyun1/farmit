@@ -20,7 +20,7 @@ const EFFECTIVE_DATE = '2026-11-17'
 
 <template>
   <section class="policy-view">
-    <h1>약관·개인정보·데이터 출처</h1>
+    <h1 class="page-title">약관·개인정보·데이터 출처</h1>
 
     <nav class="tabs" aria-label="약관·출처">
       <RouterLink
@@ -162,40 +162,34 @@ const EFFECTIVE_DATE = '2026-11-17'
   max-width: 800px;
   margin: 0 auto;
 }
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 16px;
-}
 h2 {
   font-size: var(--font-size-lg);
-  font-weight: 600;
+  font-weight: 700;
 }
 h3 {
   font-size: var(--font-size-md);
-  font-weight: 600;
-  margin: 20px 0 8px;
+  font-weight: 700;
+  margin: var(--space-4) 0 var(--space-2);
 }
 p,
 li {
   line-height: 1.6;
 }
 ul {
-  padding-left: 20px;
+  padding-left: var(--space-5);
 }
 .muted {
-  color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
   border-bottom: 1px solid var(--color-border);
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .tabs a {
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-3);
   border-bottom: 3px solid transparent;
   color: var(--color-text-muted);
   text-decoration: none;
@@ -203,17 +197,11 @@ ul {
 .tabs a.active {
   border-bottom-color: var(--color-primary);
   color: var(--color-heading);
-  font-weight: 600;
+  font-weight: 700;
 }
 .tabs a:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-}
-.card {
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
 }
 .kv {
   width: 100%;
@@ -221,35 +209,34 @@ ul {
 }
 .kv th,
 .kv td {
-  padding: 8px;
+  padding: var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: top;
 }
 .kv th {
   width: 9em;
-  font-weight: 600;
+  font-weight: 700;
 }
 .sources {
   list-style: none;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .sources li {
-  padding: 12px;
-  border: 1px solid var(--color-border);
+  padding: var(--space-3);
   border-radius: var(--radius);
   background: var(--color-background-soft);
 }
 .name {
-  font-weight: 600;
-  margin-bottom: 4px;
+  font-weight: 700;
+  margin-bottom: var(--space-1);
 }
 dl {
   display: grid;
   grid-template-columns: 5em 1fr;
-  gap: 2px 8px;
+  gap: 2px var(--space-2);
   font-size: var(--font-size-sm);
 }
 dt {

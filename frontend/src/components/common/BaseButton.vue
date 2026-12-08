@@ -32,26 +32,27 @@ const classes = computed(() => ['base-button', props.variant])
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 40px;
-  padding: 8px 18px;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background);
-  color: var(--color-text);
-  font-size: var(--font-size-md);
+  color: var(--color-heading);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
   text-decoration: none;
   cursor: pointer;
 }
 .base-button:hover {
-  background: var(--color-background-mute);
+  background: var(--color-background-soft);
 }
 .base-button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 .base-button:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 .primary {

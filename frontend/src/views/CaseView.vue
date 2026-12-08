@@ -15,10 +15,10 @@ import { CASE_TYPES, SEASON_DAYS, WEEKS, averageCases, caseSeries, caseTypeLabel
 import { addDays, todayKst } from '@/utils/dates'
 
 // SCR-010 과거 사례 리포트 (REQ-HIS-001·002, docs/api.md 2.4 GET /api/cases). 로그인 없이 볼 수 있다.
-// 품목 → 사건 종류(건수는 meta.summary) → 위: 차트(종류 평균 또는 고른 사례) · 아래: 사례 목록.
+// 품목(제목 줄) → 종류별 4주 뒤 요약(meta.summary) → 시기·사건 종류 선택 → 차트(종류 평균 또는 고른 사례) → 사례 목록.
 // - 품목마다 한 번만 부른다(event_type 없이). 사례가 품목·종류당 수십 건이라 종류는 화면에서 거른다 → 종류를 바꿔도 요청이 없다.
 // - 주소의 ?item_id=&event_type= 와 맞춘다. 알림 상세의 "과거 사례 자세히 보기"가 이 주소로 온다.
-// - meta.notice("참고 정보이지 원인이 아님")는 차트 바로 위에 항상 보인다 (REQ-HIS-002).
+// - meta.notice("참고 정보이지 원인이 아님")는 요약 줄과 차트 사이에 항상 보인다 (REQ-HIS-002).
 // - 시기: 처음엔 "지금 시기"(오늘과 달·일이 앞뒤 4주 안에 시작된 사례)만 보여 준다. 날씨·출하는 해마다 비슷한 때 오므로
 //   지금과 가까운 계절의 사례가 더 참고가 된다. 이때 평균은 서버 summary(전체 시기) 대신 화면에서 다시 낸다.
 const route = useRoute()
@@ -108,6 +108,8 @@ watch([itemId, type], ([i, t]) => {
 })
 
 const summaryOf = (t) => meta.value?.summary?.find((s) => s.event_type === t) ?? null
+// 맨 위 요약 줄: 종류 순서는 화면 공통(CASE_TYPES)을 따르고, 사례가 있는 종류만 (홈 화면 사례 카드와 같은 규칙)
+const summaryRows = computed(() => CASE_TYPES.map((t) => summaryOf(t.value)).filter(Boolean))
 // 시기 s에서 종류 t의 사례 수
 const inScope = (c, s) => s === 'all' || isSameSeason(c.event_start, today)
 const countIn = (t, s) => cases.value.filter((c) => c.event_type === t && inScope(c, s)).length
@@ -149,19 +151,22 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
 
 <template>
   <section class="cases">
-    <h1>날씨·사건 뒤 가격</h1>
-    <p class="lead">비슷한 사건이 있었던 뒤 몇 주 동안 도매 가격이 어떻게 움직였는지 평년과 나란히 봅니다.<InfoTip term="normal" /></p>
-
-    <div class="field">
-      <label for="case-item">품목</label>
-      <ItemSelect id="case-item" v-model="itemId" :items="items" />
-      <p v-if="itemsError" class="error" role="alert">{{ itemsError }}</p>
-    </div>
+    <header class="page-head">
+      <div class="head-main">
+        <h1 class="page-title">날씨·사건 뒤 가격</h1>
+        <p class="lead">비슷한 사건이 있었던 뒤 몇 주 동안 도매 가격이 어떻게 움직였는지 평년과 나란히 봅니다.<InfoTip term="normal" /></p>
+      </div>
+      <div class="field">
+        <label for="case-item">품목</label>
+        <ItemSelect id="case-item" v-model="itemId" :items="items" />
+        <p v-if="itemsError" class="error" role="alert">{{ itemsError }}</p>
+      </div>
+    </header>
 
     <EmptyState v-if="!itemId" title="품목을 고르세요" description="관심 품목을 등록하면 처음부터 그 품목으로 보여 드립니다." />
     <LoadingSpinner v-else-if="loading" label="과거 사례를 불러오는 중…" />
-    <div v-else-if="errorMessage" class="error-box" role="alert">
-      <p>{{ errorMessage }}</p>
+    <div v-else-if="errorMessage" class="state" role="alert">
+      <p class="error">{{ errorMessage }}</p>
       <BaseButton v-if="canRetry" @click="load">다시 시도</BaseButton>
     </div>
     <EmptyState
@@ -171,6 +176,25 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
     />
 
     <template v-else-if="meta">
+      <!-- 한 줄 요약: 사건 종류별로 4주 뒤 가격이 어땠는지 (서버 meta.summary = 전체 시기 평균) -->
+      <section class="panel summary">
+        <header class="panel-head">
+          <h2 class="panel-title">{{ itemName }} 사건 4주 뒤 가격</h2>
+          <span>전체 시기 평균</span>
+        </header>
+        <dl class="stat-row">
+          <div v-for="s in summaryRows" :key="s.event_type" class="card tile">
+            <dt class="stat-label">{{ caseTypeLabel(s.event_type, s.event_name) }} <span class="muted">{{ s.events }}건</span></dt>
+            <dd class="stat-value" :class="{ up: s.change_w4 > 0, down: s.change_w4 < 0 }">{{ formatPct(s.change_w4) }}</dd>
+            <dd class="stat-meta">평년 {{ formatPct(s.normal_w4) }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- REQ-HIS-002: 참고 정보 문구는 서버 문장을 그대로 -->
+      <p class="callout notice" role="note">{{ meta.notice }}</p>
+
+      <!-- 아래 차트·사례 목록을 조절하는 시기·종류 선택 -->
       <div class="scope">
         <div class="segmented" role="radiogroup" aria-label="사례 시기">
           <label
@@ -200,18 +224,15 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
         </label>
       </div>
 
-      <!-- REQ-HIS-002: 참고 정보 문구는 서버 문장을 그대로 -->
-      <p class="notice" role="note">{{ meta.notice }}</p>
-
       <div ref="chartBox" class="card">
         <div class="chart-head">
-          <h2 v-if="selected">{{ period(selected) }} {{ caseTypeLabel(selected.event_type, selected.event_name) }} <span class="muted">(시장 평균)</span></h2>
-          <h2 v-else>{{ itemName }} {{ typeLabel }} · {{ scopeLabel }} {{ list.length }}건 평균</h2>
+          <h2 v-if="selected" class="card-title">{{ period(selected) }} {{ caseTypeLabel(selected.event_type, selected.event_name) }} <span class="muted">(시장 평균)</span></h2>
+          <h2 v-else class="card-title">{{ itemName }} {{ typeLabel }} · {{ scopeLabel }} {{ list.length }}건 평균</h2>
           <button v-if="selected" type="button" class="link" @click="selectedKey = null">전체 평균 보기</button>
         </div>
         <p class="muted small">사건이 시작된 주의 가격을 기준(0%)으로 1~4주 뒤 변화율입니다.</p>
         <CaseChangeChart :change="series.change" :normal="series.normal" :label="`${typeLabel} 사례 가격 변화 차트`" />
-        <p v-if="selected && nearHoliday(selected.base_week)" class="warn">
+        <p v-if="selected && nearHoliday(selected.base_week)" class="callout callout--danger warn">
           명절(설·추석) 전후 사례입니다. 평년 값은 다른 해 같은 주차 평균이라 명절 시기가 1~3주 어긋날 수 있어요.
         </p>
 
@@ -239,12 +260,16 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
         </div>
       </div>
 
-      <h2 class="list-title">{{ typeLabel }} 사례 · {{ scopeLabel }} {{ list.length }}건 <span class="muted small">최신순 · 눌러서 차트로 보기</span></h2>
-      <ul class="list">
+      <!-- 같은 모양의 사례 카드 여러 장을 패널 하나로 묶는다 -->
+      <section class="panel">
+      <header class="panel-head">
+        <h2 class="panel-title">{{ typeLabel }} 사례 · {{ scopeLabel }} {{ list.length }}건 <span class="muted small">최신순 · 눌러서 차트로 보기</span></h2>
+      </header>
+      <ul class="panel-body list">
         <li v-for="c in list" :key="keyOf(c)">
           <button
             type="button"
-            class="case"
+            class="card case"
             :class="{ active: keyOf(c) === selectedKey }"
             :aria-pressed="keyOf(c) === selectedKey"
             @click="select(c)"
@@ -253,7 +278,7 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
               <strong>{{ period(c) }}</strong>
               <span class="muted">{{ placesText(c) }}</span>
               <span v-if="c.share != null" class="muted">주산지 물량 {{ c.share.toFixed(1) }}%</span>
-              <span v-if="nearHoliday(c.base_week)" class="tag">명절 전후</span>
+              <span v-if="nearHoliday(c.base_week)" class="badge badge--danger">명절 전후</span>
             </span>
             <span class="weeks">
               <span v-for="(v, i) in caseSeries(c.avg).change" :key="i" class="week">
@@ -265,60 +290,70 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
           </button>
         </li>
       </ul>
+      </section>
     </template>
   </section>
 </template>
 
 <style scoped>
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-}
-h2 {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--color-heading);
+/* 제목 줄: 왼쪽 제목 + 설명 문장(한 묶음), 오른쪽 품목 선택 */
+.head-main {
+  flex: 1 1 420px;
+  min-width: 0;
 }
 .lead {
-  margin: 4px 0 16px;
+  margin-top: var(--space-1);
   color: var(--color-text-muted);
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   max-width: 320px;
-  margin-bottom: 16px;
+  min-width: 0;
+}
+/* 요약 줄: 사건 종류마다 한 칸. 종류 수가 품목마다 달라 폭에 맞춰 채운다 */
+.summary {
+  margin-bottom: var(--space-4);
+}
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 .field label {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 .scope {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  margin-bottom: 12px;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-3);
 }
 .segmented {
   display: flex;
+  gap: 2px;
+  padding: 2px;
   border: 1px solid var(--color-border-hover);
-  border-radius: var(--radius);
-  overflow: hidden;
+  border-radius: var(--radius-pill);
 }
 .segmented label {
-  padding: 7px 12px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.segmented label + label {
-  border-left: 1px solid var(--color-border);
-}
 .segmented label.active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-heading);
+  color: var(--color-background);
 }
 .segmented label.disabled {
   opacity: 0.45;
@@ -335,20 +370,20 @@ h2 {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
 }
 .chips label {
-  padding: 6px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
 .chips label.active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-heading);
+  border-color: var(--color-heading);
+  color: var(--color-background);
 }
 .chips label.disabled {
   opacity: 0.45;
@@ -366,39 +401,24 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 .notice {
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border-left: 3px solid var(--color-primary);
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-  font-size: var(--font-size-sm);
+  margin-bottom: var(--space-3);
 }
-.card {
-  margin-bottom: 20px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
-  scroll-margin-top: 12px;
+.cases > .card {
+  margin-bottom: var(--space-4);
+  scroll-margin-top: var(--space-3);
 }
 .chart-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 12px;
-}
-.muted {
-  color: var(--color-text-muted);
-  font-weight: 400;
+  gap: var(--space-1) var(--space-3);
 }
 .small {
   font-size: var(--font-size-sm);
 }
 .warn {
-  margin-top: 8px;
-  font-size: var(--font-size-sm);
-  color: var(--color-danger);
+  margin-top: var(--space-2);
 }
 .link {
   border: 0;
@@ -409,7 +429,7 @@ h2 {
 }
 .table-wrap {
   position: relative; /* 안쪽 caption.sr-only(절대 위치)가 스크롤 상자 밖으로 빠져 페이지를 넓히지 않게 (K24) */
-  margin-top: 12px;
+  margin-top: var(--space-3);
   overflow-x: auto;
 }
 table {
@@ -418,7 +438,7 @@ table {
 }
 th,
 td {
-  padding: 8px;
+  padding: var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   white-space: nowrap;
@@ -427,33 +447,25 @@ td {
 thead th {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
 }
+/* 위 th, td의 왼쪽 정렬이 전역 .num보다 우선하므로 오른쪽 정렬만 다시 적는다 */
 .num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 td.num .small {
   display: block;
 }
-.list-title {
-  margin-bottom: 8px;
-}
 .list {
   list-style: none;
   padding: 0;
-  display: grid;
-  gap: 8px;
 }
+/* 카드 모양은 전역 .card. 여기서는 버튼 기본값을 지우고 안쪽 배치만 정한다 */
 .case {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
+  gap: var(--space-2);
   color: var(--color-text);
   font: inherit;
   text-align: left;
@@ -464,25 +476,17 @@ td.num .small {
 }
 .case.active {
   border-color: var(--color-primary);
-  box-shadow: var(--focus-ring);
 }
 .case-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 10px;
-}
-.tag {
-  padding: 0 6px;
-  border: 1px solid var(--color-danger);
-  border-radius: 999px;
-  font-size: var(--font-size-sm);
-  color: var(--color-danger);
+  gap: 2px var(--space-2);
 }
 .weeks {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--space-1);
 }
 .week {
   display: flex;
@@ -490,29 +494,6 @@ td.num .small {
   font-variant-numeric: tabular-nums;
 }
 .pct {
-  font-weight: 600;
-}
-.pct.up {
-  color: var(--color-primary);
-}
-.pct.down {
-  color: var(--color-danger);
-}
-.error,
-.error-box p {
-  color: var(--color-danger);
-}
-.error-box {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+  font-weight: 700;
 }
 </style>

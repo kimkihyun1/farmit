@@ -63,7 +63,7 @@ const fmt = (v) => Math.round(v).toLocaleString('ko-KR')
 <template>
   <div class="compare">
     <div class="head">
-      <h2>시장 비교 <small>(원/kg, 확정 가격)</small><InfoTip term="confirmed" /></h2>
+      <h2 class="card-title">시장 비교 <small>(원/kg, 확정 가격)</small><InfoTip term="confirmed" /></h2>
       <label class="date">
         <span>날짜</span>
         <input v-model="date" type="date" :max="maxDate" />
@@ -90,8 +90,8 @@ const fmt = (v) => Math.round(v).toLocaleString('ko-KR')
         <tr v-for="r in sortedRows" :key="r.market_id" :class="{ selected: r.market_id === selectedMarketId }">
           <th scope="row">
             {{ r.market_name }}
-            <span v-if="r.avg_price != null && r.avg_price === maxPrice" class="tag high">가장 높음</span>
-            <span v-else-if="r.avg_price != null && r.avg_price === minPrice" class="tag low">가장 낮음</span>
+            <span v-if="r.avg_price != null && r.avg_price === maxPrice" class="badge badge--primary">가장 높음</span>
+            <span v-else-if="r.avg_price != null && r.avg_price === minPrice" class="badge">가장 낮음</span>
           </th>
           <template v-if="r.avg_price != null">
             <td class="num">{{ fmt(r.avg_price) }}원</td>
@@ -111,11 +111,7 @@ const fmt = (v) => Math.round(v).toLocaleString('ko-KR')
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-}
-h2 {
-  font-size: var(--font-size-lg);
-  font-weight: 600;
+  gap: var(--space-2);
 }
 h2 small {
   font-size: var(--font-size-sm);
@@ -125,12 +121,12 @@ h2 small {
 .date {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
 }
 .date input {
   min-height: 36px;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -146,7 +142,7 @@ h2 small {
   cursor: pointer;
 }
 .sub {
-  margin: 4px 0 12px;
+  margin: var(--space-1) 0 var(--space-3);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
@@ -167,24 +163,22 @@ thead th {
 }
 th,
 td {
-  padding: 10px 8px;
+  padding: var(--space-3) var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
 }
 thead th {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
 }
 tbody th {
-  font-weight: 600;
+  font-weight: 700;
 }
-.num {
-  white-space: nowrap;
-}
+/* 위 th, td의 왼쪽 정렬이 전역 .num보다 우선하므로 오른쪽 정렬만 다시 적는다 */
 .num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .none {
   text-align: right;
@@ -193,24 +187,8 @@ tbody th {
 tr.selected {
   background: var(--color-background-soft);
 }
-.tag {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.tag.high {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-.tag.low {
-  border: 1px solid var(--color-border-hover);
-  color: var(--color-text-muted);
-}
-.error {
-  color: var(--color-danger);
+.badge {
+  margin-left: var(--space-1);
 }
 .dim {
   opacity: 0.5;

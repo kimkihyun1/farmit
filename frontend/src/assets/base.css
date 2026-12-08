@@ -3,83 +3,99 @@
  * 다크 모드는 <html data-theme="dark">일 때 켜진다 (stores/theme.js: 처음엔 운영체제 설정, 그 뒤엔 헤더 스위치로 고른 값).
  * 색 변수만 바꾸면 모든 화면이 같이 바뀐다.
  */
+/*
+ * 색·모양은 당근 SEED Design(seed-design.io)의 규칙을 따른다 (2026-12 개편).
+ * - 회색은 푸른 기가 도는 중립 회색 한 줄(gray 00~1000)만 쓴다.
+ * - 층은 둘: 페이지(회색 바닥) 위에 흰 카드. 테두리·그림자로 층을 만들지 않는다.
+ * - 강조색(초록)은 화면의 핵심 행동 하나와 링크에만 쓴다. 나머지는 회색이다.
+ */
 :root {
-  /* 팔레트: 가을 황금 들판 사진에서 뽑은 색 (벼 금색 #e9b359, 볏짚 갈색 #8f5d2c, 먼 산 #a9b7d4, 하늘 크림)
-     페이지는 크림, 카드(--color-background)는 따뜻한 흰색으로 층을 나눈다 */
-  --color-page: #f8f4ec;
-  --color-background: #fffdf9;
-  --color-background-soft: #faf4e6; /* 카드 안 입력칸·보조 영역 바탕 */
-  --color-background-mute: #f2e9d5; /* 마우스를 올렸을 때 */
-  --color-border: #ece3d0;
-  --color-border-hover: #d8c9a8;
+  --color-page: #f3f4f5; /* 바닥 (gray-200) */
+  --color-panel: #eeeff1; /* 바닥 위에서 한 단계 눌린 면 (gray-300) */
+  --color-background: #ffffff; /* 카드 */
+  --color-background-soft: #f7f8f9; /* 카드 안 보조 영역 (gray-100) */
+  --color-background-mute: #eeeff1; /* 중립 버튼·배지, 마우스를 올렸을 때 (gray-300) */
+  --color-border: #e6e8eb; /* 구분선 */
+  --color-border-hover: #d1d3d8; /* 입력칸·외곽선 버튼처럼 모양을 만드는 선 (gray-500) */
 
-  /* 글자. 검정 대신 짙은 흙색 계열 */
-  --color-heading: #2a2116;
-  --color-text: #43382a;
-  --color-text-muted: #7a6d58; /* 보조 설명, 빈 상태 문구 */
+  --color-heading: #1a1c20; /* gray-1000 */
+  --color-text: #2a3038; /* gray-900 */
+  --color-text-muted: #666d7a; /* 보조 설명 (바닥 위에서도 대비 4.5:1 이상) */
 
-  /* 강조. 버튼·링크는 볏짚 갈색(흰 글자 대비 5:1 이상), 밝은 벼 금색은 바탕 강조로만 쓴다 */
-  --color-primary: #94601f;
-  --color-primary-hover: #7a4d16;
-  --color-primary-soft: #faefd6; /* 갈색·금색 배지·태그 바탕 */
-  --color-on-primary: #ffffff; /* 강조색 위 글자 */
-  --color-accent: #e9b359; /* 벼 금색: 점·선·그라데이션 등 장식 */
-  --color-accent-soft: #fdf3dc;
-  --color-danger: #c23a2a; /* 입력 오류, 삭제, 알림 숫자 */
-  --color-danger-soft: #fbe9e4;
+  --color-primary: #00745f; /* SEED green-800. 흰 글자 대비 5.9:1 */
+  --color-primary-hover: #075445;
+  --color-primary-soft: #edfaf6;
+  --color-on-primary: #ffffff;
+  --color-accent: #d4ab28; /* 차트 보조 선, 일정 막대 */
+  --color-accent-soft: #fff7de;
+  --color-danger: #ca1d13; /* 입력 오류, 삭제, 알림 숫자 */
+  --color-danger-soft: #fdf0f0;
   --color-on-danger: #ffffff;
-  --color-up: #c8442c; /* 가격 상승 (국내 관례: 빨강, 감빛으로) */
-  --color-down: #4a6aa5; /* 가격 하락 (국내 관례: 파랑, 먼 산 빛으로) */
-  --color-toast-background: #2a2116;
-  --color-toast-text: #fffdf9;
+  --color-up: #ca1d13; /* 가격 상승 (국내 관례: 빨강) */
+  --color-down: #135fcd; /* 가격 하락 (국내 관례: 파랑) */
+  --color-toast-background: #2a3038;
+  --color-toast-text: #ffffff;
 
-  /* 글꼴. Pretendard는 index.html에서 웹폰트로 불러온다 */
+  /* 글꼴. Pretendard는 index.html에서 웹폰트로 불러온다. 굵기는 400·500·700 세 가지만 쓴다 */
   --font-sans:
     'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo',
     'Malgun Gothic', 'Noto Sans KR', sans-serif;
-  --font-size-sm: 0.85rem;
-  --font-size-md: 1rem;
-  --font-size-lg: 1.25rem;
-  --font-size-xl: 1.5rem;
-  --font-size-2xl: 2.25rem; /* 대시보드 대표 숫자 */
+  --font-size-xs: 0.75rem; /* 12px 배지, 각주 */
+  --font-size-sm: 0.875rem; /* 14px 보조 글 */
+  --font-size-md: 1rem; /* 16px 본문 강조, 카드 제목 */
+  --font-size-lg: 1.125rem; /* 18px */
+  --font-size-xl: 1.375rem; /* 22px 화면 제목 */
+  --font-size-display: 1.625rem; /* 26px 랜딩 큰 제목 */
+  --font-size-2xl: 1.625rem; /* 26px 대표 숫자 */
+
+  /* 간격. padding·margin·gap에는 이 단계만 쓴다 (1~3px 미세 조정은 예외).
+     묶음 안은 1~2, 묶음 안 줄 사이는 3, 묶음(카드·구역) 사이는 4, 화면 구역 사이는 5 이상 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
 
   /* 모양 */
-  --radius: 8px;
-  --radius-lg: 16px; /* 카드 */
-  --shadow-card: 0 1px 2px rgba(90, 60, 20, 0.05), 0 4px 16px rgba(90, 60, 20, 0.05);
-  --focus-ring: 0 0 0 3px rgba(148, 96, 31, 0.3);
+  --radius-sm: 4px; /* 배지 */
+  --radius: 8px; /* 버튼, 입력칸 */
+  --radius-lg: 12px; /* 카드 */
+  --radius-xl: 16px;
+  --radius-pill: 999px; /* 선택 칩에만 */
+  --shadow-card: none;
+  --focus-ring: 0 0 0 2px #1a1c20; /* SEED: 초점은 짙은 2px 선 */
 }
 
 :root[data-theme='dark'] {
-  /* 해 진 뒤 들판: 짙은 흙색 바탕 + 금색 강조 */
-  --color-page: #15120c;
-  --color-background: #1e1a12;
-  --color-background-soft: #26211a;
-  --color-background-mute: #302a1f;
-  --color-border: rgba(255, 236, 200, 0.09);
-  --color-border-hover: rgba(255, 236, 200, 0.2);
+  --color-page: #101114;
+  --color-panel: #16171b;
+  --color-background: #1d2025;
+  --color-background-soft: #25282e;
+  --color-background-mute: #2b2e35;
+  --color-border: rgba(255, 255, 255, 0.09);
+  --color-border-hover: #5b606a;
 
-  --color-heading: #f7efdf;
-  --color-text: rgba(247, 239, 223, 0.86);
-  --color-text-muted: rgba(247, 239, 223, 0.58);
+  --color-heading: #f3f4f5;
+  --color-text: #e9eaec;
+  --color-text-muted: #a3a7af;
 
-  /* 어두운 바탕에서는 금색 + 어두운 글자로 대비를 맞춘다 */
-  --color-primary: #e9b359;
-  --color-primary-hover: #f3c673;
-  --color-primary-soft: rgba(233, 179, 89, 0.15);
-  --color-on-primary: #2a1d08;
-  --color-accent: #e9b359;
-  --color-accent-soft: rgba(233, 179, 89, 0.08);
-  --color-danger: #f0705f;
-  --color-danger-soft: rgba(240, 112, 95, 0.14);
-  --color-on-danger: #1a0600;
-  --color-up: #f2806b;
-  --color-down: #8fa9dd;
-  --color-toast-background: #efe6d3;
-  --color-toast-text: #1e1a12;
+  --color-primary: #35ce9a;
+  --color-primary-hover: #93e5c0;
+  --color-primary-soft: #20362e;
+  --color-on-primary: #16171b;
+  --color-accent: #dab156;
+  --color-accent-soft: #302819;
+  --color-danger: #ff6e60;
+  --color-danger-soft: #322323;
+  --color-on-danger: #16171b;
+  --color-up: #ff6e60;
+  --color-down: #83bcf9;
+  --color-toast-background: #f3f4f5;
+  --color-toast-text: #16171b;
 
-  --shadow-card: 0 0 0 1px rgba(255, 236, 200, 0.04);
-  --focus-ring: 0 0 0 3px rgba(233, 179, 89, 0.35);
+  --focus-ring: 0 0 0 2px #f3f4f5;
 }
 
 *,
@@ -94,10 +110,10 @@ body {
   min-height: 100vh;
   color: var(--color-text);
   background: var(--color-page);
-  line-height: 1.6;
+  line-height: 1.5;
   letter-spacing: -0.01em; /* 한글 본문을 Pretendard 권장 자간에 가깝게 */
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 0.9375rem;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -116,4 +132,10 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+/* 스크롤바: 얇게, 회색 톤에 맞춘다 (트랙은 투명, 화살표 버튼 없음). 다크 모드는 토큰 값이 바뀌어 따라온다. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-hover) transparent;
 }

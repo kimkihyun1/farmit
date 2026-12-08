@@ -54,10 +54,10 @@ const PREVIEW = [
     <!-- 첫 화면: 한 줄 소개 + 시작 버튼 + 예시 미리보기 -->
     <section class="hero">
       <div class="hero-text">
-        <p class="eyebrow">처음 농사짓는 분을 위한 AI 농사 도우미</p>
         <h1>언제, 어디에 팔지<br />데이터로 정하세요</h1>
         <p class="lead">
-          전국 도매시장 경매가와 가격 예측, 날씨·사건 알림, 재배 정보를 한곳에서 봅니다.
+          처음 농사짓는 분을 위한 농사 도우미입니다. 전국 도매시장 경매가와 가격 예측, 날씨·사건 알림, 재배 정보를
+          한곳에서 봅니다.
         </p>
         <div class="cta">
           <template v-if="auth.isLoggedIn">
@@ -74,10 +74,10 @@ const PREVIEW = [
       </div>
 
       <figure class="preview" aria-label="예시 화면: 이번 주 예측 카드">
-        <div class="preview-card">
-          <div class="preview-head">
-            <span class="preview-title">이번 주 예측 · 사과</span>
-            <span class="example">예시 화면</span>
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">이번 주 예측 · 사과</span>
+            <span class="badge">예시 화면</span>
           </div>
           <ol>
             <li v-for="(r, i) in PREVIEW" :key="r.market">
@@ -87,13 +87,13 @@ const PREVIEW = [
               <span class="change" :class="r.up ? 'up' : 'down'">{{ r.change }}</span>
             </li>
           </ol>
-          <p class="preview-foot">원/kg · 예상 범위와 함께 보여 드립니다</p>
+          <p class="footnote">원/kg · 예상 범위와 함께 보여 드립니다</p>
         </div>
         <div class="preview-chip">
           <NavIcon name="bell" />
           <span><strong>호우 특보</strong> 내 지역 · 비슷했던 때 4주 뒤 +9.1%</span>
         </div>
-        <figcaption class="sr-hidden">시장 이름과 숫자는 예시입니다.</figcaption>
+        <figcaption class="sr-only">시장 이름과 숫자는 예시입니다.</figcaption>
       </figure>
     </section>
 
@@ -102,7 +102,7 @@ const PREVIEW = [
       <h2>팜잇으로 할 수 있는 일</h2>
       <ul class="features">
         <li v-for="f in FEATURES" :key="f.title">
-          <RouterLink :to="f.to" class="feature">
+          <RouterLink :to="f.to" class="feature card">
             <span class="feature-icon"><NavIcon :name="f.icon" /></span>
             <span class="feature-title">{{ f.title }}</span>
             <span class="feature-text">{{ f.text }}</span>
@@ -141,8 +141,8 @@ const PREVIEW = [
 .landing {
   display: flex;
   flex-direction: column;
-  gap: 56px;
-  padding: 16px 0 32px;
+  gap: var(--space-7);
+  padding: var(--space-4) 0 var(--space-6);
 }
 
 /* 첫 화면 */
@@ -150,87 +150,44 @@ const PREVIEW = [
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 48px;
-  padding: 48px 40px;
-  border-radius: 24px;
-  background:
-    radial-gradient(120% 90% at 100% 100%, var(--color-accent-soft) 0%, transparent 60%),
-    linear-gradient(160deg, var(--color-background) 0%, var(--color-accent-soft) 100%);
-  border: 1px solid var(--color-border);
-}
-.eyebrow {
-  display: inline-block;
-  margin-bottom: 14px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  gap: var(--space-7);
+  padding: var(--space-6) 0;
 }
 h1 {
-  font-size: clamp(1.9rem, 4vw, 2.75rem);
-  font-weight: 800;
-  line-height: 1.25;
-  letter-spacing: -0.03em;
+  font-size: clamp(1.625rem, 3.2vw, 2rem);
+  font-weight: 700;
+  line-height: 1.35;
 }
 .lead {
-  margin-top: 16px;
+  margin-top: var(--space-4);
   max-width: 34em;
-  font-size: 1.05rem;
+  font-size: var(--font-size-md);
   color: var(--color-text-muted);
 }
 .cta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 28px;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
 }
 .cta :deep(.base-button) {
   min-height: 48px;
-  padding: 10px 22px;
-  font-weight: 600;
+  padding: var(--space-3) var(--space-5);
+  font-weight: 700;
 }
 .login-hint {
-  margin-top: 14px;
+  margin-top: var(--space-3);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 .login-hint a {
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* 예시 미리보기 */
 .preview {
-  position: relative;
   margin: 0;
-  padding: 0 0 28px;
-}
-.preview-card {
-  padding: 20px 22px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
-  box-shadow: 0 12px 40px rgba(90, 60, 20, 0.12);
-}
-.preview-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-.preview-title {
-  font-weight: 700;
-  color: var(--color-heading);
-}
-.example {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--color-background-mute);
-  color: var(--color-text-muted);
-  font-size: 0.72rem;
-  font-weight: 600;
 }
 .preview ol {
   padding: 0;
@@ -239,9 +196,9 @@ h1 {
 .preview li {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto auto;
-  gap: 10px;
+  gap: var(--space-2);
   align-items: baseline;
-  padding: 10px 0;
+  padding: var(--space-3) 0;
   font-variant-numeric: tabular-nums;
 }
 .preview li + li {
@@ -249,7 +206,7 @@ h1 {
 }
 .rank {
   font-weight: 700;
-  color: var(--color-primary);
+  color: var(--color-text-muted);
 }
 .market {
   color: var(--color-text);
@@ -262,32 +219,17 @@ h1 {
   min-width: 3.6em;
   text-align: right;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
 }
-.up {
-  color: var(--color-up);
-}
-.down {
-  color: var(--color-down);
-}
-.preview-foot {
-  margin-top: 6px;
-  font-size: 0.78rem;
-  color: var(--color-text-muted);
-}
-/* 카드 아래에 살짝 겹쳐 놓은 알림 조각 */
+/* 카드 아래 알림 예시 한 줄 */
 .preview-chip {
-  position: absolute;
-  left: -16px;
-  bottom: 0;
+  margin-top: var(--space-2);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
   background: var(--color-background);
-  box-shadow: 0 8px 24px rgba(90, 60, 20, 0.12);
   font-size: var(--font-size-sm);
   color: var(--color-text);
 }
@@ -296,49 +238,34 @@ h1 {
   color: var(--color-danger);
 }
 .preview-chip strong {
-  margin-right: 4px;
+  margin-right: var(--space-1);
   color: var(--color-heading);
-}
-.sr-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 
 /* 기능·순서 공통 */
 .block h2,
 .closing h2 {
-  margin-bottom: 18px;
-  font-size: 1.4rem;
+  margin-bottom: var(--space-4);
+  font-size: var(--font-size-xl);
   font-weight: 700;
-  letter-spacing: -0.02em;
 }
 .features {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--space-3);
   padding: 0;
   list-style: none;
 }
 .feature {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   height: 100%;
-  padding: 22px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-background);
-  box-shadow: var(--shadow-card);
   color: var(--color-text);
   text-decoration: none;
-  transition: border-color 0.15s, transform 0.15s;
 }
-.feature:hover {
-  border-color: var(--color-border-hover);
-  transform: translateY(-2px);
+.feature:hover .feature-title {
+  color: var(--color-primary);
 }
 .feature-icon {
   display: inline-flex;
@@ -346,10 +273,10 @@ h1 {
   justify-content: center;
   width: 40px;
   height: 40px;
-  margin-bottom: 6px;
-  border-radius: 12px;
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
+  margin-bottom: var(--space-1);
+  border-radius: var(--radius);
+  background: var(--color-background-mute);
+  color: var(--color-heading);
 }
 .feature-title {
   font-weight: 700;
@@ -363,7 +290,7 @@ h1 {
 .steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--space-3);
   padding: 0;
   list-style: none;
   counter-reset: none;
@@ -371,10 +298,10 @@ h1 {
 .steps li {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 22px;
+  gap: var(--space-1);
+  padding: var(--space-5);
   border-radius: var(--radius-lg);
-  background: var(--color-background-soft);
+  background: var(--color-background);
 }
 .step-no {
   display: inline-flex;
@@ -382,10 +309,10 @@ h1 {
   justify-content: center;
   width: 28px;
   height: 28px;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
   border-radius: 50%;
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-background-mute);
+  color: var(--color-heading);
   font-size: var(--font-size-sm);
   font-weight: 700;
 }
@@ -403,13 +330,13 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  padding: 28px 32px;
+  gap: var(--space-5);
+  padding: var(--space-5);
   border-radius: var(--radius-lg);
-  background: var(--color-primary-soft);
+  background: var(--color-background);
 }
 .closing h2 {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1);
 }
 .closing p {
   max-width: 44em;
@@ -417,9 +344,9 @@ h1 {
   color: var(--color-text);
 }
 .closing p a {
-  margin-left: 4px;
+  margin-left: var(--space-1);
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* 태블릿·모바일 */
@@ -430,21 +357,13 @@ h1 {
 }
 @media (max-width: 767px) {
   .landing {
-    gap: 40px;
+    gap: var(--space-6);
     padding-top: 0;
   }
   .hero {
     grid-template-columns: minmax(0, 1fr);
-    gap: 32px;
-    padding: 32px 20px;
-  }
-  /* 좁은 화면에서는 겹치지 않고 카드 아래에 붙인다 */
-  .preview {
-    padding-bottom: 0;
-  }
-  .preview-chip {
-    position: static;
-    margin-top: 10px;
+    gap: var(--space-5);
+    padding: var(--space-4) 0;
   }
   .features,
   .steps {
@@ -453,7 +372,7 @@ h1 {
   .closing {
     flex-direction: column;
     align-items: flex-start;
-    padding: 24px 20px;
+    padding: var(--space-5) var(--space-5);
   }
 }
 </style>

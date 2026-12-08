@@ -73,28 +73,24 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 18px;
+  gap: var(--space-2) var(--space-4);
   font-weight: 400;
   line-height: 1.3;
 }
-/* 날씨: 옅은 금색 알약 모양 칸에 아이콘 · 기온 · 요약, 아래 줄에 위치와 보조 값 */
+/* 날씨: 아이콘 · 기온 · 요약, 아래 줄에 위치와 보조 값. 바탕 없이 글자만 */
 .weather {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 16px 8px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-accent-soft);
+  gap: var(--space-2);
 }
 .icon {
-  font-size: 1.9rem;
+  font-size: var(--font-size-xl);
   line-height: 1;
 }
 .w-main {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-1);
 }
 .temp {
   font-size: var(--font-size-lg);
@@ -104,29 +100,27 @@ onBeforeUnmount(() => {
 }
 .summary {
   font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-primary);
+  color: var(--color-text);
 }
 .w-sub,
 .clock-label {
-  font-size: 0.78rem;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 .clock-box {
-  padding-left: 18px;
+  padding-left: var(--space-4);
   border-left: 1px solid var(--color-border-hover);
   text-align: right;
 }
 .clock {
-  font-size: var(--font-size-xl);
+  font-size: var(--font-size-lg);
   font-weight: 700;
   font-variant-numeric: tabular-nums; /* 초가 바뀔 때 글자 폭이 흔들리지 않게 */
-  letter-spacing: 0.01em;
   color: var(--color-heading);
 }
 .seconds {
-  font-size: var(--font-size-md);
-  font-weight: 600;
+  font-size: var(--font-size-sm);
+  font-weight: 400;
   color: var(--color-text-muted);
 }
 @media (max-width: 600px) {

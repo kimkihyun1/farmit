@@ -20,7 +20,7 @@ defineEmits(['toggle'])
 button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 0;
   border: 0;
   background: none;
@@ -35,7 +35,7 @@ button.on {
 button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .arrow {
   font-size: 0.7em;

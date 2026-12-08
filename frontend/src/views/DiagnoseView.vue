@@ -92,11 +92,18 @@ function followUp(candidate = null) {
 
 <template>
   <section class="diagnose-view">
-    <h1>증상 진단</h1>
+    <!-- 제목 줄: 제목 + 지금 보는 품목 -->
+    <header class="page-head">
+      <h1 class="page-title">증상 진단</h1>
+      <label class="item-select">
+        품목
+        <ItemSelect v-model="itemId" :items="items" />
+      </label>
+    </header>
     <p class="lead">작물에 보이는 증상을 적으면 농촌진흥청 병해충·현장기술지원·상담 사례 자료에서 의심되는 병해충을 찾아 드립니다.</p>
 
     <form
-      class="form"
+      class="form card"
       :class="{ dragging }"
       @submit.prevent="submit"
       @dragover.prevent="dragging = true"
@@ -104,10 +111,6 @@ function followUp(candidate = null) {
       @drop="onDrop"
       @paste="onPaste"
     >
-      <label>
-        <span>품목</span>
-        <ItemSelect v-model="itemId" :items="items" />
-      </label>
       <label class="symptom">
         <span>증상 설명</span>
         <textarea
@@ -143,7 +146,7 @@ function followUp(candidate = null) {
 
       <p v-if="result.data.photo_symptom" class="seen"><strong>사진에서 본 증상</strong> {{ result.data.photo_symptom }}</p>
       <!-- 자료 근거 없이 사진만 보고 만든 후보라는 안내 -->
-      <p v-if="result.data.photo_only && result.data.candidates.length" class="notice">{{ result.data.message }}</p>
+      <p v-if="result.data.photo_only && result.data.candidates.length" class="notice callout">{{ result.data.message }}</p>
 
       <EmptyState
         v-if="!result.data.candidates.length"
@@ -155,7 +158,7 @@ function followUp(candidate = null) {
 
       <ol v-else class="candidates">
         <li v-for="(c, i) in result.data.candidates" :key="c.name" class="card">
-          <h3><span class="rank">{{ i + 1 }}</span> {{ c.name }}</h3>
+          <h3 class="card-title"><span class="rank">{{ i + 1 }}</span> {{ c.name }}</h3>
           <dl>
             <dt>맞는 증상</dt>
             <dd>{{ c.matching }}</dd>
@@ -186,44 +189,54 @@ function followUp(candidate = null) {
         </li>
       </ol>
 
-      <p v-if="result.data.notice" class="notice">{{ result.data.notice }}</p>
+      <p v-if="result.data.notice" class="notice callout">{{ result.data.notice }}</p>
       <p v-if="result.data.disclaimer" class="muted">{{ result.data.disclaimer }}</p>
     </div>
   </section>
 </template>
 
 <style scoped>
-h1 {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-  margin-bottom: 4px;
+/* 제목 줄 바로 아래 한 줄 설명이 붙으므로 제목 줄 아래 여백을 줄인다 */
+.page-head {
+  margin-bottom: var(--space-1);
+}
+.item-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.lead,
+.count {
+  color: var(--color-text-muted);
 }
 .lead,
 .muted,
 .count {
-  color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
 .lead {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-5);
 }
 .form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   max-width: 640px;
-  margin-bottom: 24px;
+  margin-bottom: var(--space-5);
 }
 .form label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
 textarea {
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius);
   background: var(--color-background-soft);
@@ -231,16 +244,12 @@ textarea {
   font: inherit;
   font-weight: 400;
 }
-/* 품목 선택 상자(ItemSelect)는 폼 너비만큼 늘어나지 않게 */
-.search-select {
-  max-width: 240px;
-}
 textarea {
   resize: vertical;
 }
 textarea:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-heading);
   box-shadow: var(--focus-ring);
 }
 .count {
@@ -252,10 +261,9 @@ textarea:focus {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--space-2) var(--space-3);
 }
 .form.dragging {
-  border-radius: var(--radius);
   outline: 2px dashed var(--color-primary);
   outline-offset: 6px;
 }
@@ -270,26 +278,26 @@ textarea:focus {
   min-width: 32px;
   min-height: 32px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-background-mute);
   color: var(--color-text);
   cursor: pointer;
 }
 .seen {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
   font-size: var(--font-size-sm);
 }
 .seen strong {
-  margin-right: 6px;
+  margin-right: var(--space-1);
   color: var(--color-heading);
 }
 h2 {
   font-size: var(--font-size-lg);
-  font-weight: 600;
-  margin-bottom: 12px;
+  font-weight: 700;
+  margin-bottom: var(--space-3);
 }
 h2 small {
-  margin-left: 8px;
+  margin-left: var(--space-2);
   font-size: var(--font-size-sm);
   font-weight: 400;
   color: var(--color-text-muted);
@@ -299,24 +307,15 @@ h2 small {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-.card {
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
+  gap: var(--space-3);
 }
 h3 {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .rank {
-  display: inline-block;
+  flex: none;
   width: 22px;
   height: 22px;
-  margin-right: 4px;
   border-radius: 50%;
   background: var(--color-primary);
   color: var(--color-on-primary);
@@ -326,15 +325,15 @@ h3 {
 }
 dt {
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
-  margin-top: 6px;
+  margin-top: var(--space-1);
 }
 dd {
   margin: 0;
 }
 details {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 summary {
   cursor: pointer;
@@ -351,29 +350,19 @@ summary {
   overflow-wrap: anywhere;
 }
 .badge {
-  display: inline-block;
-  padding: 0 6px;
-  margin-right: 4px;
-  border-radius: 999px;
-  background: var(--color-background-mute);
-  font-size: 0.75rem;
+  margin-right: var(--space-1);
 }
 .sources a {
-  margin-left: 4px;
+  margin-left: var(--space-1);
   color: var(--color-primary);
 }
 .follow {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 .notice {
-  margin: 16px 0 12px;
-  padding: 8px 12px;
-  border-left: 3px solid var(--color-danger);
-  background: var(--color-background-soft);
-  font-size: var(--font-size-sm);
+  margin: var(--space-4) 0 var(--space-3);
 }
 .error {
-  color: var(--color-danger);
   font-size: var(--font-size-sm);
 }
 </style>

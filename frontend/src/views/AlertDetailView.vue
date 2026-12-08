@@ -101,23 +101,26 @@ const chatQuestion = computed(() => (alert.value ? `"${alert.value.title}" 알�
     <EmptyState v-else-if="notFound" title="알림을 찾을 수 없습니다" description="지워졌거나 내 알림이 아닙니다.">
       <BaseButton :to="{ name: 'alerts' }">알림 목록으로</BaseButton>
     </EmptyState>
-    <div v-else-if="errorMessage" class="error-box" role="alert">
-      <p>{{ errorMessage }}</p>
+    <div v-else-if="errorMessage" class="state" role="alert">
+      <p class="error">{{ errorMessage }}</p>
       <BaseButton @click="load">다시 시도</BaseButton>
     </div>
 
     <template v-else-if="alert">
-      <header class="head">
-        <span class="badge" :class="alert.event_type">{{ alertTypeLabel(alert.event_type) }}</span>
-        <h1>{{ alert.title }}</h1>
-        <p class="sub">
-          {{ regionText(alert) }} ·
-          <time :datetime="alert.occurred_at">{{ formatKstDateTime(alert.occurred_at) }}</time>
-        </p>
+      <!-- ① 무슨 일인가: 제목 · 종류·지역·시각 · 내용 -->
+      <header class="page-head">
+        <div class="head-main">
+          <h1 class="page-title">{{ alert.title }}</h1>
+          <p class="sub">
+            <span class="badge" :class="alert.event_type">{{ alertTypeLabel(alert.event_type) }}</span>
+            {{ regionText(alert) }} ·
+            <time :datetime="alert.occurred_at">{{ formatKstDateTime(alert.occurred_at) }}</time>
+          </p>
+        </div>
       </header>
 
       <div class="card">
-        <h2>내용</h2>
+        <h2 class="card-title">내용</h2>
         <dl v-if="detailRows.length" class="rows">
           <div v-for="[k, v] in detailRows" :key="k">
             <dt>{{ k }}</dt>
@@ -128,27 +131,9 @@ const chatQuestion = computed(() => (alert.value ? `"${alert.value.title}" 알�
         <a :href="alert.source_url" target="_blank" rel="noopener noreferrer" class="source">출처 원문 보기 ↗</a>
       </div>
 
-      <div v-if="alert.checklist" class="card">
-        <h2>대응 체크리스트</h2>
-        <div class="checklist">
-          <div>
-            <h3>사전 대비</h3>
-            <ul>
-              <li v-for="t in alert.checklist.before" :key="t">{{ t }}</li>
-            </ul>
-          </div>
-          <div>
-            <h3>사후 조치</h3>
-            <ul>
-              <li v-for="t in alert.checklist.after" :key="t">{{ t }}</li>
-            </ul>
-          </div>
-        </div>
-        <p v-for="s in alert.checklist.sources" :key="s.name" class="muted small">{{ s.name }}</p>
-      </div>
-
+      <!-- ② 과거 비슷한 때 가격이 어땠나 -->
       <div v-if="caseSummary" class="card">
-        <h2>비슷했던 과거 사례 ({{ caseItem.name || '이 품목' }})</h2>
+        <h2 class="card-title">비슷했던 과거 사례 ({{ caseItem.name || '이 품목' }})</h2>
         <template v-if="caseSummary.events">
           <p>
             과거 {{ caseTypeLabel(caseSummary.event_type, caseSummary.event_name) }} {{ caseSummary.events }}건 뒤 가격은 이렇게 움직였습니다 (시장 평균).
@@ -175,14 +160,34 @@ const chatQuestion = computed(() => (alert.value ? `"${alert.value.title}" 알�
           </div>
         </template>
         <p v-else class="muted">이 품목에는 아직 비슷한 과거 사례가 없습니다.</p>
-        <p v-if="caseNotice" class="notice">{{ caseNotice }}</p>
+        <p v-if="caseNotice" class="callout notice">{{ caseNotice }}</p>
         <RouterLink
           v-if="caseSummary.events"
           :to="{ name: 'cases', query: { item_id: caseItem.item_id, event_type: caseType } }"
-          class="link"
+          class="more-link link"
         >
           과거 사례 자세히 보기 →
         </RouterLink>
+      </div>
+
+      <!-- ③ 할 일 · 관련 화면 -->
+      <div v-if="alert.checklist" class="card">
+        <h2 class="card-title">대응 체크리스트</h2>
+        <div class="checklist">
+          <div>
+            <h3>사전 대비</h3>
+            <ul>
+              <li v-for="t in alert.checklist.before" :key="t">{{ t }}</li>
+            </ul>
+          </div>
+          <div>
+            <h3>사후 조치</h3>
+            <ul>
+              <li v-for="t in alert.checklist.after" :key="t">{{ t }}</li>
+            </ul>
+          </div>
+        </div>
+        <p v-for="s in alert.checklist.sources" :key="s.name" class="muted small">{{ s.name }}</p>
       </div>
 
       <div class="actions">
@@ -195,65 +200,54 @@ const chatQuestion = computed(() => (alert.value ? `"${alert.value.title}" 알�
 <style scoped>
 .back {
   display: inline-block;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
   color: var(--color-text-muted);
   text-decoration: none;
 }
-.head {
-  margin-bottom: 16px;
+/* 제목과 종류·지역·시각 줄은 한 묶음 */
+.head-main {
+  min-width: 0;
 }
-h1 {
-  margin-top: 6px;
-  font-size: var(--font-size-xl);
-  font-weight: 600;
+.page-title {
   overflow-wrap: anywhere;
 }
-h2 {
-  margin-bottom: 8px;
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--color-heading);
+.card-title {
+  margin-bottom: var(--space-3);
 }
 h3 {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-heading);
 }
-.sub,
-.muted {
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-1);
   color: var(--color-text-muted);
 }
 .small {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   font-size: var(--font-size-sm);
 }
-.badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border: 1px solid var(--color-border-hover);
-  border-radius: 999px;
-  font-size: var(--font-size-sm);
-}
+/* 종류 배지는 전역 .badge. 기상특보(WARNING)만 위험 색 (전역 .badge--danger와 같은 토큰) */
 .badge.WARNING {
-  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 .card {
-  margin-bottom: 16px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-background);
+  margin-bottom: var(--space-4);
 }
 .rows {
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
 }
 .rows > div {
   display: grid;
   grid-template-columns: minmax(96px, 30%) 1fr;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .rows dt {
   color: var(--color-text-muted);
@@ -264,22 +258,24 @@ h3 {
 .source,
 .link {
   display: inline-block;
-  margin-top: 10px;
+  margin-top: var(--space-2);
+}
+.source {
   color: var(--color-primary);
 }
 .checklist {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 12px;
+  gap: var(--space-3);
 }
 .checklist ul {
-  padding-left: 18px;
+  padding-left: var(--space-4);
 }
 .checklist li + li {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .table-wrap {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   overflow-x: auto;
 }
 table {
@@ -288,7 +284,7 @@ table {
 }
 th,
 td {
-  padding: 6px 8px;
+  padding: var(--space-2) var(--space-2);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   white-space: nowrap;
@@ -296,31 +292,17 @@ td {
 thead th {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 700;
 }
+/* 위 th, td의 왼쪽 정렬이 전역 .num보다 우선하므로 오른쪽 정렬만 다시 적는다 */
 .num {
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .notice {
-  margin-top: 8px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  margin-top: var(--space-2);
 }
 .actions {
   display: flex;
   justify-content: flex-end;
-}
-.error-box {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.error-box p {
-  color: var(--color-danger);
 }
 </style>

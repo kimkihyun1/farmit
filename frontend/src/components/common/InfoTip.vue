@@ -62,7 +62,7 @@ async function show() {
   position: relative;
   display: inline-flex;
   vertical-align: middle;
-  margin-left: 4px;
+  margin-left: var(--space-1);
 }
 .trigger {
   display: inline-flex;
@@ -75,7 +75,7 @@ async function show() {
   border-radius: 50%;
   background: var(--color-background);
   color: var(--color-text-muted);
-  font-size: 0.7rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   font-style: italic;
   line-height: 1;
@@ -97,11 +97,11 @@ async function show() {
   z-index: 30;
   width: max-content;
   max-width: min(260px, calc(100vw - 16px));
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-3);
   border-radius: var(--radius);
   background: var(--color-toast-background);
   color: var(--color-toast-text);
-  font-size: 0.8rem;
+  font-size: var(--font-size-xs);
   font-weight: 400;
   line-height: 1.5;
   text-align: left;
@@ -116,9 +116,9 @@ async function show() {
 .rows {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 10px;
-  margin-top: 6px;
-  padding-top: 6px;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
   border-top: 1px solid rgba(255, 255, 255, 0.25);
 }
 .rows b {
