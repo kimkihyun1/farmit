@@ -15,10 +15,10 @@ import { CASE_TYPES, SEASON_DAYS, WEEKS, averageCases, caseSeries, caseTypeLabel
 import { addDays, todayKst } from '@/utils/dates'
 
 // SCR-010 과거 사례 리포트 (REQ-HIS-001·002, docs/api.md 2.4 GET /api/cases). 로그인 없이 볼 수 있다.
-// 품목 → 사건 종류(건수는 meta.summary) → 위: 차트(종류 평균 또는 고른 사례) · 아래: 사례 목록.
+// 품목(제목 줄) → 종류별 4주 뒤 요약(meta.summary) → 시기·사건 종류 선택 → 차트(종류 평균 또는 고른 사례) → 사례 목록.
 // - 품목마다 한 번만 부른다(event_type 없이). 사례가 품목·종류당 수십 건이라 종류는 화면에서 거른다 → 종류를 바꿔도 요청이 없다.
 // - 주소의 ?item_id=&event_type= 와 맞춘다. 알림 상세의 "과거 사례 자세히 보기"가 이 주소로 온다.
-// - meta.notice("참고 정보이지 원인이 아님")는 차트 바로 위에 항상 보인다 (REQ-HIS-002).
+// - meta.notice("참고 정보이지 원인이 아님")는 요약 줄과 차트 사이에 항상 보인다 (REQ-HIS-002).
 // - 시기: 처음엔 "지금 시기"(오늘과 달·일이 앞뒤 4주 안에 시작된 사례)만 보여 준다. 날씨·출하는 해마다 비슷한 때 오므로
 //   지금과 가까운 계절의 사례가 더 참고가 된다. 이때 평균은 서버 summary(전체 시기) 대신 화면에서 다시 낸다.
 const route = useRoute()
@@ -108,6 +108,8 @@ watch([itemId, type], ([i, t]) => {
 })
 
 const summaryOf = (t) => meta.value?.summary?.find((s) => s.event_type === t) ?? null
+// 맨 위 요약 줄: 종류 순서는 화면 공통(CASE_TYPES)을 따르고, 사례가 있는 종류만 (홈 화면 사례 카드와 같은 규칙)
+const summaryRows = computed(() => CASE_TYPES.map((t) => summaryOf(t.value)).filter(Boolean))
 // 시기 s에서 종류 t의 사례 수
 const inScope = (c, s) => s === 'all' || isSameSeason(c.event_start, today)
 const countIn = (t, s) => cases.value.filter((c) => c.event_type === t && inScope(c, s)).length
@@ -149,14 +151,17 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
 
 <template>
   <section class="cases">
-    <h1 class="page-title">날씨·사건 뒤 가격</h1>
-    <p class="lead">비슷한 사건이 있었던 뒤 몇 주 동안 도매 가격이 어떻게 움직였는지 평년과 나란히 봅니다.<InfoTip term="normal" /></p>
-
-    <div class="field">
-      <label for="case-item">품목</label>
-      <ItemSelect id="case-item" v-model="itemId" :items="items" />
-      <p v-if="itemsError" class="error" role="alert">{{ itemsError }}</p>
-    </div>
+    <header class="page-head">
+      <div class="head-main">
+        <h1 class="page-title">날씨·사건 뒤 가격</h1>
+        <p class="lead">비슷한 사건이 있었던 뒤 몇 주 동안 도매 가격이 어떻게 움직였는지 평년과 나란히 봅니다.<InfoTip term="normal" /></p>
+      </div>
+      <div class="field">
+        <label for="case-item">품목</label>
+        <ItemSelect id="case-item" v-model="itemId" :items="items" />
+        <p v-if="itemsError" class="error" role="alert">{{ itemsError }}</p>
+      </div>
+    </header>
 
     <EmptyState v-if="!itemId" title="품목을 고르세요" description="관심 품목을 등록하면 처음부터 그 품목으로 보여 드립니다." />
     <LoadingSpinner v-else-if="loading" label="과거 사례를 불러오는 중…" />
@@ -171,6 +176,25 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
     />
 
     <template v-else-if="meta">
+      <!-- 한 줄 요약: 사건 종류별로 4주 뒤 가격이 어땠는지 (서버 meta.summary = 전체 시기 평균) -->
+      <section class="panel summary">
+        <header class="panel-head">
+          <h2 class="panel-title">{{ itemName }} 사건 4주 뒤 가격</h2>
+          <span>전체 시기 평균</span>
+        </header>
+        <dl class="stat-row">
+          <div v-for="s in summaryRows" :key="s.event_type" class="card tile">
+            <dt class="stat-label">{{ caseTypeLabel(s.event_type, s.event_name) }} <span class="muted">{{ s.events }}건</span></dt>
+            <dd class="stat-value" :class="{ up: s.change_w4 > 0, down: s.change_w4 < 0 }">{{ formatPct(s.change_w4) }}</dd>
+            <dd class="stat-meta">평년 {{ formatPct(s.normal_w4) }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- REQ-HIS-002: 참고 정보 문구는 서버 문장을 그대로 -->
+      <p class="callout notice" role="note">{{ meta.notice }}</p>
+
+      <!-- 아래 차트·사례 목록을 조절하는 시기·종류 선택 -->
       <div class="scope">
         <div class="segmented" role="radiogroup" aria-label="사례 시기">
           <label
@@ -199,9 +223,6 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
           {{ t.label }} <span class="count">{{ countOf(t.value) }}건</span>
         </label>
       </div>
-
-      <!-- REQ-HIS-002: 참고 정보 문구는 서버 문장을 그대로 -->
-      <p class="callout notice" role="note">{{ meta.notice }}</p>
 
       <div ref="chartBox" class="card">
         <div class="chart-head">
@@ -275,12 +296,13 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
 </template>
 
 <style scoped>
-/* 제목과 바로 아래 설명 문장은 한 묶음 (전역 .page-title의 아래 여백을 설명 문장 아래로 옮긴다) */
-.page-title {
-  margin-bottom: var(--space-1);
+/* 제목 줄: 왼쪽 제목 + 설명 문장(한 묶음), 오른쪽 품목 선택 */
+.head-main {
+  flex: 1 1 420px;
+  min-width: 0;
 }
 .lead {
-  margin-bottom: var(--space-5);
+  margin-top: var(--space-1);
   color: var(--color-text-muted);
 }
 .field {
@@ -288,7 +310,21 @@ const won = (v) => (v == null ? '–' : `${Math.round(v).toLocaleString('ko-KR')
   flex-direction: column;
   gap: var(--space-1);
   max-width: 320px;
+  min-width: 0;
+}
+/* 요약 줄: 사건 종류마다 한 칸. 종류 수가 품목마다 달라 폭에 맞춰 채운다 */
+.summary {
   margin-bottom: var(--space-4);
+}
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 .field label {
   font-size: var(--font-size-sm);

@@ -167,62 +167,70 @@ onMounted(async () => {
 })
 
 const lastUpdated = computed(() => formatKstDateTime(meta.value?.last_updated))
+
+// ── 핵심 숫자 ── 고른 기간(viewStart 이후)만으로 계산한다. 차트를 끌어도 바뀌지 않는다
+const fmt = (v) => Math.round(v).toLocaleString('ko-KR')
+// 변화율(%). 기준이 없으면 null
+const pct = (now, base) => (now == null || !base ? null : ((now - base) / base) * 100)
+const summary = computed(() => {
+  const traded = rows.value.filter((r) => r.avg_price != null && r.period >= viewStart.value)
+  const last = traded.at(-1)
+  if (!last) return null
+  const first = traded[0]
+  return {
+    period: last.period,
+    price: last.avg_price,
+    sinceStart: traded.length > 1 ? pct(last.avg_price, first.avg_price) : null,
+    startPeriod: first.period,
+    vsLastYear: pct(last.avg_price, last.last_year_avg_price),
+  }
+})
+function change(v) {
+  if (v == null) return { text: '비교 없음', cls: 'flat' }
+  const r = Math.round(v * 10) / 10
+  if (r > 0) return { text: `▲ ${r}%`, cls: 'up' }
+  if (r < 0) return { text: `▼ ${Math.abs(r)}%`, cls: 'down' }
+  return { text: '변동 없음', cls: 'flat' }
+}
 </script>
 
 <template>
   <section class="price-view">
-    <div class="page-head">
+    <header class="page-head">
       <h1 class="page-title">가격 통계</h1>
-      <!-- 판매 추천(SCR-005)에 지금 보는 품목을 넘긴다. 회원 전용이라 비로그인이면 가드가 로그인 안내로 보낸다 -->
-      <BaseButton
-        v-if="filters.itemId"
-        variant="primary"
-        :to="{ name: 'recommend', query: { item_id: filters.itemId } }"
-      >
-        이 품목 판매 추천
-      </BaseButton>
-    </div>
+      <div class="head-side">
+        <label class="item-select">
+          <span>품목</span>
+          <ItemSelect v-model="filters.itemId" :items="items" />
+        </label>
+        <!-- 판매 추천(SCR-005)에 지금 보는 품목을 넘긴다. 회원 전용이라 비로그인이면 가드가 로그인 안내로 보낸다 -->
+        <BaseButton
+          v-if="filters.itemId"
+          variant="primary"
+          :to="{ name: 'recommend', query: { item_id: filters.itemId } }"
+        >
+          이 품목 판매 추천
+        </BaseButton>
+      </div>
+    </header>
 
-    <form class="filters" @submit.prevent>
-      <label>
-        <span>품목</span>
-        <ItemSelect v-model="filters.itemId" :items="items" />
-      </label>
-      <label>
-        <span>시장</span>
-        <MarketSelect v-model="filters.marketId" :markets="markets" />
-      </label>
-      <!-- ⓘ 버튼이 label 안에 있으면 label이 선택 상자 대신 버튼에 연결되므로 for로 잇는다 -->
-      <div class="group">
-        <span><label for="price-grade">등급</label><InfoTip term="grade" /></span>
-        <select id="price-grade" v-model="filters.grade">
-          <option v-for="g in GRADES" :key="g.value" :value="g.value">{{ g.label }}</option>
-        </select>
+    <!-- 핵심 숫자 줄: 고른 시장·등급·기간의 최근 평균가와 변화 (아래 차트 카드의 필터를 따른다) -->
+    <dl v-if="summary" class="stat-row" :class="{ dim: loading }">
+      <div class="card tile">
+        <dt class="stat-label">최근 평균가</dt>
+        <dd class="stat-value">{{ fmt(summary.price) }}<span class="stat-unit">원/kg</span></dd>
+        <dd class="stat-meta">{{ summary.period }}</dd>
       </div>
-
-      <div class="group" role="radiogroup" aria-label="단위">
-        <span>단위</span>
-        <div class="segmented">
-          <label v-for="u in UNITS" :key="u.value" :class="{ active: filters.unit === u.value }">
-            <input v-model="filters.unit" type="radio" name="unit" :value="u.value" />
-            {{ u.label }}
-          </label>
-        </div>
+      <div class="card tile">
+        <dt class="stat-label">기간 처음 대비</dt>
+        <dd class="stat-value" :class="change(summary.sinceStart).cls">{{ change(summary.sinceStart).text }}</dd>
+        <dd class="stat-meta">{{ summary.startPeriod }}</dd>
       </div>
-      <div class="group" role="radiogroup" aria-label="기간">
-        <span>기간</span>
-        <div class="segmented">
-          <label
-            v-for="r in RANGES"
-            :key="r.months"
-            :class="{ active: filters.months === r.months }"
-          >
-            <input v-model="filters.months" type="radio" name="range" :value="r.months" />
-            {{ r.label }}
-          </label>
-        </div>
+      <div class="card tile">
+        <dt class="stat-label">전년 같은 시기 대비</dt>
+        <dd class="stat-value" :class="change(summary.vsLastYear).cls">{{ change(summary.vsLastYear).text }}</dd>
       </div>
-    </form>
+    </dl>
 
     <div class="card">
       <div class="card-head">
@@ -232,6 +240,44 @@ const lastUpdated = computed(() => formatKstDateTime(meta.value?.last_updated))
           <template v-if="lastUpdated"> · 마지막 수집 {{ lastUpdated }}</template>
         </p>
       </div>
+
+      <!-- 차트를 조절하는 필터는 차트 바로 위에 둔다 (시장·등급은 아래 표에도 쓰인다) -->
+      <form class="filters" @submit.prevent>
+        <label>
+          <span>시장</span>
+          <MarketSelect v-model="filters.marketId" :markets="markets" />
+        </label>
+        <!-- ⓘ 버튼이 label 안에 있으면 label이 선택 상자 대신 버튼에 연결되므로 for로 잇는다 -->
+        <div class="group">
+          <span><label for="price-grade">등급</label><InfoTip term="grade" /></span>
+          <select id="price-grade" v-model="filters.grade">
+            <option v-for="g in GRADES" :key="g.value" :value="g.value">{{ g.label }}</option>
+          </select>
+        </div>
+
+        <div class="group" role="radiogroup" aria-label="단위">
+          <span>단위</span>
+          <div class="segmented">
+            <label v-for="u in UNITS" :key="u.value" :class="{ active: filters.unit === u.value }">
+              <input v-model="filters.unit" type="radio" name="unit" :value="u.value" />
+              {{ u.label }}
+            </label>
+          </div>
+        </div>
+        <div class="group" role="radiogroup" aria-label="기간">
+          <span>기간</span>
+          <div class="segmented">
+            <label
+              v-for="r in RANGES"
+              :key="r.months"
+              :class="{ active: filters.months === r.months }"
+            >
+              <input v-model="filters.months" type="radio" name="range" :value="r.months" />
+              {{ r.label }}
+            </label>
+          </div>
+        </div>
+      </form>
 
       <LoadingSpinner v-if="loading && !rows.length" label="가격을 불러오는 중…" />
       <p v-else-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
@@ -263,7 +309,41 @@ const lastUpdated = computed(() => formatKstDateTime(meta.value?.last_updated))
 </template>
 
 <style scoped>
-/* 필터 줄은 한 묶음으로 가깝게, 아래 결과와는 더 멀게 (근접) */
+/* 제목 줄 오른쪽: 품목 선택 + 판매 추천 버튼 */
+.head-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+/* 핵심 숫자 줄: PC 3칸, 좁으면 1칸 */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.stat-row .card {
+  margin-bottom: 0;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+/* 견줄 값이 없을 때("비교 없음")는 숫자처럼 크게 강조하지 않는다 */
+.stat-value.flat {
+  font-size: var(--font-size-lg);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+@media (max-width: 699px) {
+  .stat-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* 필터 줄은 한 묶음으로 가깝게, 아래 차트와는 더 멀게 (근접) */
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -272,6 +352,7 @@ const lastUpdated = computed(() => formatKstDateTime(meta.value?.last_updated))
   margin-bottom: var(--space-4);
 }
 .filters > label,
+.item-select,
 .group {
   display: flex;
   flex-direction: column;

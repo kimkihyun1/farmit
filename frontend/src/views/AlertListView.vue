@@ -61,53 +61,60 @@ const emptyText = computed(() => {
 
 <template>
   <section class="alert-list">
-    <h1 class="page-title">알림</h1>
+    <!-- 제목 줄: 제목 + 안 읽은 수 (상단 알림 아이콘과 같은 값, 모르면 숨긴다) -->
+    <header class="page-head">
+      <h1 class="page-title">알림</h1>
+      <p v-if="alertStore.unreadCount != null" class="muted">안 읽은 알림 {{ alertStore.unreadCount }}건</p>
+    </header>
 
-    <div class="filters">
-      <div class="chips" role="radiogroup" aria-label="알림 유형">
-        <label :class="{ active: type === '' }">
-          <input v-model="type" type="radio" name="type" value="" />
-          전체
+    <!-- 목록 카드: 머리말에 종류 칩·안 읽은 것만, 그 아래 목록 -->
+    <div class="card list-card">
+      <header class="card-head">
+        <div class="chips" role="radiogroup" aria-label="알림 유형">
+          <label :class="{ active: type === '' }">
+            <input v-model="type" type="radio" name="type" value="" />
+            전체
+          </label>
+          <label v-for="t in ALERT_TYPES" :key="t.value" :class="{ active: type === t.value }">
+            <input v-model="type" type="radio" name="type" :value="t.value" />
+            {{ t.label }}
+          </label>
+        </div>
+        <label class="toggle">
+          <input v-model="unreadOnly" type="checkbox" />
+          안 읽은 것만
         </label>
-        <label v-for="t in ALERT_TYPES" :key="t.value" :class="{ active: type === t.value }">
-          <input v-model="type" type="radio" name="type" :value="t.value" />
-          {{ t.label }}
-        </label>
+      </header>
+
+      <LoadingSpinner v-if="loading && !rows.length" label="알림을 불러오는 중…" />
+      <div v-else-if="errorMessage && !rows.length" class="state" role="alert">
+        <p class="error">{{ errorMessage }}</p>
+        <BaseButton @click="load(true)">다시 시도</BaseButton>
       </div>
-      <label class="toggle">
-        <input v-model="unreadOnly" type="checkbox" />
-        안 읽은 것만
-      </label>
-    </div>
-
-    <LoadingSpinner v-if="loading && !rows.length" label="알림을 불러오는 중…" />
-    <div v-else-if="errorMessage && !rows.length" class="state" role="alert">
-      <p class="error">{{ errorMessage }}</p>
-      <BaseButton @click="load(true)">다시 시도</BaseButton>
-    </div>
-    <EmptyState
-      v-else-if="!visible.length"
-      :title="emptyText"
-      description="관심 지역에 기상특보가 나오거나 관심 품목의 수입량·병해충이 크게 늘면 알려 드립니다."
-    >
-      <BaseButton v-if="hasMore" :disabled="loading" @click="load(false)">더 불러오기</BaseButton>
-    </EmptyState>
-    <ul v-else class="card list">
-      <li v-for="a in visible" :key="a.id">
-        <RouterLink :to="{ name: 'alert-detail', params: { id: a.id } }" class="row" :class="{ unread: !a.is_read }">
-          <span class="dot" aria-hidden="true"></span>
-          <span class="body">
-            <span class="meta">
-              <span class="badge" :class="a.event_type">{{ alertTypeLabel(a.event_type) }}</span>
-              <span>{{ regionText(a) }}</span>
-              <time :datetime="a.occurred_at">{{ formatKstDateTime(a.occurred_at) }}</time>
+      <EmptyState
+        v-else-if="!visible.length"
+        :title="emptyText"
+        description="관심 지역에 기상특보가 나오거나 관심 품목의 수입량·병해충이 크게 늘면 알려 드립니다."
+      >
+        <BaseButton v-if="hasMore" :disabled="loading" @click="load(false)">더 불러오기</BaseButton>
+      </EmptyState>
+      <ul v-else class="list">
+        <li v-for="a in visible" :key="a.id">
+          <RouterLink :to="{ name: 'alert-detail', params: { id: a.id } }" class="row" :class="{ unread: !a.is_read }">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="body">
+              <span class="meta">
+                <span class="badge" :class="a.event_type">{{ alertTypeLabel(a.event_type) }}</span>
+                <span>{{ regionText(a) }}</span>
+                <time :datetime="a.occurred_at">{{ formatKstDateTime(a.occurred_at) }}</time>
+              </span>
+              <span class="title">{{ a.title }}</span>
             </span>
-            <span class="title">{{ a.title }}</span>
-          </span>
-          <span class="sr-only">{{ a.is_read ? '읽음' : '안 읽음' }}</span>
-        </RouterLink>
-      </li>
-    </ul>
+            <span class="sr-only">{{ a.is_read ? '읽음' : '안 읽음' }}</span>
+          </RouterLink>
+        </li>
+      </ul>
+    </div>
 
     <p v-if="errorMessage && rows.length" class="error" role="alert">{{ errorMessage }}</p>
     <div v-if="hasMore && visible.length" class="more">
@@ -119,13 +126,19 @@ const emptyText = computed(() => {
 </template>
 
 <style scoped>
-.filters {
-  display: flex;
+/* 목록 카드: 줄이 카드 끝까지 닿게 카드 안쪽 여백을 없애고, 머리말·상태 문구에만 여백을 준다 */
+.list-card {
+  padding: 0;
+  overflow: hidden;
+}
+.card-head {
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
   gap: var(--space-2) var(--space-4);
-  margin-bottom: var(--space-4);
+  margin-bottom: 0;
+  padding: var(--space-4);
+}
+.list-card > .state {
+  padding: 0 var(--space-4) var(--space-4);
 }
 .chips {
   display: flex;
@@ -160,13 +173,12 @@ const emptyText = computed(() => {
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-/* 카드 모양은 전역 .card. 줄이 카드 끝까지 닿게 안쪽 여백만 없앤다 */
 .list {
   list-style: none;
   padding: 0;
-  overflow: hidden;
 }
-.list li + li {
+/* 머리말과 첫 줄 사이에도 가는 선을 둔다 */
+.list li {
   border-top: 1px solid var(--color-border);
 }
 .row {

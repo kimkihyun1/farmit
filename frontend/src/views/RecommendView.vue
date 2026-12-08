@@ -44,7 +44,7 @@ import {
 } from '@/utils/recommend'
 
 // SCR-005 판매 추천 = "오늘의 판매 판단" (REQ-REC-001~007, REQ-PRD-001~003, REQ-HIS-002, docs/api.md 2.5).
-// 위에서부터: 특수 상황 띠(최근 2주 내 알림) → 요약 카드 3개 → 가격 추이와 예측 차트(저장성 4주, 단기 품목 2주) → 예측 성적표 → 판매 추천 표 → 과거 사례.
+// 위에서부터: 특수 상황 띠(최근 2주 내 알림이 있을 때만) → 판매 추천(추천 1위 타일 → 조건 바꾸기 → 시장 비교 표) → 요약 카드 3개 → 가격 추이와 예측 차트(저장성 4주, 단기 품목 2주) → 예측 성적표 → 과거 사례.
 // 오른쪽(모바일은 아래)에 판매 상담 채팅 패널 (ChatPanel, 지금 보는 품목으로 질문).
 // 판매 추천은 들어오자마자 물량 10kg·내 정보 비용으로 계산하고, "조건 바꾸기"에서 물량·시기·비용을 바꾸면 다시 계산한다.
 //  - 주간 추천: POST /api/recommendations — 시장 × 이번 주~3주 후, 예상 수령액 순위 (예측 대상 품목만)
@@ -351,7 +351,7 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 <template>
   <section class="recommend-view">
     <div class="page-head">
-      <h1 class="page-title">오늘의 판매 판단<template v-if="selectedItem"> · {{ selectedItem.name }}</template></h1>
+      <h1 class="page-title">판매 추천</h1>
       <label v-if="form" class="item-pick">
         <span>품목</span>
         <ItemSelect v-model="form.item_id" :items="items" />
@@ -361,23 +361,6 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
     <LoadingSpinner v-if="!form && !formError" label="품목 목록을 불러오는 중…" />
     <p v-if="formError" class="error" role="alert">{{ formError }}</p>
 
-    <!-- 특수 상황 띠: 최근 2주 내 날씨·사건 알림 (REQ-REC-004) -->
-    <div v-if="alerts.length" class="banner" role="note">
-      <span class="banner-icon" aria-hidden="true">⚠</span>
-      <div class="banner-body">
-        <p class="banner-title">
-          특수 상황 {{ alerts.length }}건<InfoTip term="event" /> <span class="sub">최근 2주 · 내 지역·관심 품목</span>
-        </p>
-        <ul>
-          <li v-for="a in alerts" :key="a.id">
-            <RouterLink :to="{ name: 'alert-detail', params: { id: a.id } }">{{ a.title }}</RouterLink>
-            <span class="sub">{{ a.occurred_at.slice(0, 10) }}</span>
-          </li>
-        </ul>
-      </div>
-      <BaseButton v-if="form" :to="{ name: 'cases', query: { item_id: form.item_id } }">과거 사례 보기</BaseButton>
-    </div>
-
     <div v-if="form" class="layout">
       <div class="main">
         <!-- 예측 대상이 아닌 품목: 차트·요약 없이 "지금 팔면"만 (REQ-REC-003) -->
@@ -386,143 +369,27 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
           실수령액만 비교합니다.
         </p>
 
-        <template v-else>
-          <!-- 요약 카드 3개: 차트에서 고른 시장 기준 -->
-          <div class="panel cards">
-            <div class="card stat">
-              <p class="stat-label">지난주 평균가 · {{ chartMarketName || '시장' }}</p>
-              <template v-if="cards?.lastWeek">
-                <p class="stat-value">{{ fmt(cards.lastWeek.price) }}<span class="stat-unit">원/kg</span></p>
-                <p
-                  v-if="cards.lastWeek.changePct != null"
-                  class="stat-meta"
-                  :class="cards.lastWeek.changePct >= 0 ? 'up' : 'down'"
-                >
-                  전주보다 {{ formatPct(cards.lastWeek.changePct) }}
-                </p>
-              </template>
-              <p v-else class="stat-meta">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
-            </div>
-            <div class="card stat">
-              <p class="stat-label">{{ horizonLabel(cards?.ahead?.horizon ?? 3) }} 예측가<InfoTip term="range80" /></p>
-              <template v-if="cards?.ahead">
-                <p class="stat-value">{{ fmt(cards.ahead.price) }}<span class="stat-unit">원/kg</span></p>
-                <p class="stat-meta">예상 범위 {{ fmt(cards.ahead.lower) }} ~ {{ fmt(cards.ahead.upper) }}</p>
-              </template>
-              <p v-else class="stat-meta">{{ forecastError || (cards ? '이 시장 예측이 없습니다' : '불러오는 중…') }}</p>
-            </div>
-            <div class="card stat">
-              <p class="stat-label">지난주 거래 물량 · {{ chartMarketName || '시장' }}</p>
-              <template v-if="cards?.volume">
-                <p class="stat-value">{{ fmt(cards.volume.kg / 1000, 1) }}<span class="stat-unit">톤</span></p>
-                <p v-if="cards.volume.changePct != null" class="stat-meta">전주보다 {{ formatPct(cards.volume.changePct) }}</p>
-              </template>
-              <p v-else class="stat-meta">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
-            </div>
-          </div>
-
-          <!-- 가격 추이와 예측: 저장성 4주, 단기 품목 2주 (REQ-PRD-001·002·006) -->
-          <div class="card">
-            <div class="card-head">
-              <h2 class="card-title">가격 추이와 {{ weeksAhead }}주 예측</h2>
-              <MarketSelect
-                v-if="forecastMarkets.length"
-                :model-value="chartMarketId"
-                :markets="chartMarkets"
-                @update:model-value="chooseMarket"
-              />
-            </div>
-            <p v-if="forecastError" class="error">{{ forecastError }}</p>
-            <ForecastChart v-else-if="chartSeries" :series="chartSeries" />
-            <LoadingSpinner v-else label="차트를 그리는 중…" />
-            <p v-if="weeksAhead < 4" class="footnote">
-              이 품목은 오래 저장하기 어려워 이번 주와 다음 주만 예측합니다.
+        <!-- 특수 상황 띠: 최근 2주 내 날씨·사건 알림 (REQ-REC-004) -->
+        <div v-if="alerts.length" class="banner" role="note">
+          <span class="banner-icon" aria-hidden="true">⚠</span>
+          <div class="banner-body">
+            <p class="banner-title">
+              특수 상황 {{ alerts.length }}건<InfoTip term="event" /> <span class="sub">최근 2주 · 내 지역·관심 품목</span>
             </p>
-            <p class="footnote">
-              실제 평균가는 끝난 주의 확정 가격(전 등급)이고, 예측은 aT 정산 가격·달력·날씨로 학습한 모델 결과이며 참고용입니다.
-              띠는 80% 예측 범위입니다.
-            </p>
+            <ul>
+              <li v-for="a in alerts" :key="a.id">
+                <RouterLink :to="{ name: 'alert-detail', params: { id: a.id } }">{{ a.title }}</RouterLink>
+                <span class="sub">{{ a.occurred_at.slice(0, 10) }}</span>
+              </li>
+            </ul>
           </div>
-
-          <!-- 예측 성적표: 지난 예측과 실제 가격 (REQ-PRD-005) -->
-          <div v-if="history" class="card">
-            <div class="card-head">
-              <h2 class="card-title">지난 예측은 얼마나 맞았나 · {{ chartMarketName }}</h2>
-              <p v-if="score" class="meta">끝난 {{ history.meta.weeks }}주 기록</p>
-            </div>
-            <p v-if="!score" class="hint">
-              아직 끝난 주의 예측이 없습니다. 예측한 주가 지나면 실제 가격과 나란히 보여 줍니다.
-            </p>
-            <template v-else>
-              <div class="tabs" role="tablist" aria-label="언제 한 예측인지">
-                <button
-                  v-for="h in scoreHorizons"
-                  :key="h"
-                  type="button"
-                  role="tab"
-                  :aria-selected="h === shownScoreHorizon"
-                  :class="{ active: h === shownScoreHorizon }"
-                  @click="scoreHorizon = h"
-                >
-                  {{ scoreHorizonLabel(h) }}
-                </button>
-              </div>
-              <div class="cards">
-                <div class="tile stat">
-                  <p class="stat-label">평균 오차</p>
-                  <p class="stat-value">{{ fmt(score.maePct, 1) }}<span class="stat-unit">%</span></p>
-                  <p class="stat-meta">예측가와 실제 평균가의 차이 (작을수록 좋음)</p>
-                </div>
-                <div class="tile stat">
-                  <p class="stat-label">예상 범위 적중<InfoTip term="range80" /></p>
-                  <p class="stat-value">{{ score.hits }}<span class="stat-unit">/ {{ score.count }}주</span></p>
-                  <p class="stat-meta">실제 가격이 예상 범위 안에 든 주 ({{ fmt(score.hitPct, 1) }}%)</p>
-                </div>
-              </div>
-              <p v-if="history.meta.weeks < SCORE_MIN_WEEKS" class="callout" role="note">
-                아직 {{ history.meta.weeks }}주치 기록이라 참고만 해 주세요. 주가 쌓일수록 믿을 만한 숫자가 됩니다.
-              </p>
-              <div class="table-wrap">
-                <table class="stack-on-mobile">
-                  <thead>
-                    <tr>
-                      <th scope="col">대상 주</th>
-                      <th scope="col" class="num">예측가 (원/kg)<span class="th-sub">예상 범위</span></th>
-                      <th scope="col" class="num">실제 평균가</th>
-                      <th scope="col" class="num">오차</th>
-                      <th scope="col">예상 범위</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="r in score.rows" :key="r.target_week">
-                      <td data-label="대상 주">
-                        {{ weekRange(r.target_week) }}
-                        <span v-if="r.holiday_near" class="badge badge--danger" title="명절 3주 이내인 주는 예측이 어긋나기 쉽습니다">명절</span>
-                      </td>
-                      <td class="num" data-label="예측가 (원/kg)">
-                        {{ fmt(r.pred_price) }}
-                        <span class="line">{{ fmt(r.lower80) }}~{{ fmt(r.upper80) }}</span>
-                      </td>
-                      <td class="num" data-label="실제 평균가"><span class="strong">{{ fmt(r.actual_price) }}</span></td>
-                      <td class="num" data-label="오차">{{ formatPct(r.error_pct) }}</td>
-                      <td data-label="예상 범위">
-                        <span class="badge" :class="{ 'badge--primary': r.in_range }">{{ r.in_range ? '안' : '밖' }}</span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p class="footnote">
-                오차 = (예측가 − 실제 평균가) ÷ 실제 평균가. +는 예측이 실제보다 높았다는 뜻입니다. 맞지 않은 주도 빼지 않고 보여 줍니다.
-              </p>
-            </template>
-          </div>
-        </template>
+          <BaseButton v-if="form" :to="{ name: 'cases', query: { item_id: form.item_id } }">과거 사례 보기</BaseButton>
+        </div>
 
         <!-- 판매 추천 (REQ-REC-001~007) -->
         <div class="card" :class="{ dim: loading && hasResult }">
           <div class="card-head">
-            <h2 class="card-title">판매 추천 · {{ fmt(form.volume_kg || 0, 1) }}kg 기준 손에 남는 돈</h2>
+            <h2 class="card-title"><template v-if="selectedItem">{{ selectedItem.name }} </template>{{ fmt(form.volume_kg || 0, 1) }}kg 기준 손에 남는 돈</h2>
             <p class="meta">
               운송비·보관비를 뺀 금액<template v-if="auth.user?.sigungu">
                 · 내 위치 {{ auth.user.sido }} {{ auth.user.sigungu }}</template
@@ -540,6 +407,22 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
             <p class="stat-value">약 {{ fmt(pick.top.net_won) }}<span class="stat-unit">원</span></p>
             <p class="stat-meta">
               <template v-if="pick.gain > 0">이번 주 판매보다 약 {{ fmt(pick.gain) }}원 더 남음 </template>(예측 범위에 따라 달라질 수 있음)
+            </p>
+            <!-- 근거 한 줄: 표 1위 행의 값 그대로 -->
+            <p class="stat-meta">
+              예측가 {{ fmt(pick.top.pred_price) }}원/kg · 운송비 {{ fmt(pick.top.transport_won) }}원 · 보관비
+              {{ fmt(pick.top.storage_won) }}원을 뺀 금액
+            </p>
+          </div>
+          <!-- 예측 대상이 아닌 품목: 지금 팔면 1위 -->
+          <div v-else-if="!isForecast && nowRows[0]" class="pick">
+            <p class="stat-label">
+              <span class="badge">추천</span>
+              <strong class="pick-market">{{ nowRows[0].market_name }} · 지금 판매</strong>
+            </p>
+            <p class="stat-value">약 {{ fmt(nowRows[0].net_won) }}<span class="stat-unit">원</span></p>
+            <p class="stat-meta">
+              최근 7일 가격 {{ fmt(nowRows[0].price) }}원/kg · 운송비 {{ fmt(nowRows[0].transport_won) }}원을 뺀 금액
             </p>
           </div>
 
@@ -827,6 +710,139 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
             </div>
           </template>
         </div>
+
+        <template v-if="isForecast">
+          <!-- 요약 카드 3개: 차트에서 고른 시장 기준 -->
+          <div class="panel cards">
+            <div class="card stat">
+              <p class="stat-label">지난주 평균가 · {{ chartMarketName || '시장' }}</p>
+              <template v-if="cards?.lastWeek">
+                <p class="stat-value">{{ fmt(cards.lastWeek.price) }}<span class="stat-unit">원/kg</span></p>
+                <p
+                  v-if="cards.lastWeek.changePct != null"
+                  class="stat-meta"
+                  :class="cards.lastWeek.changePct >= 0 ? 'up' : 'down'"
+                >
+                  전주보다 {{ formatPct(cards.lastWeek.changePct) }}
+                </p>
+              </template>
+              <p v-else class="stat-meta">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
+            </div>
+            <div class="card stat">
+              <p class="stat-label">{{ horizonLabel(cards?.ahead?.horizon ?? 3) }} 예측가<InfoTip term="range80" /></p>
+              <template v-if="cards?.ahead">
+                <p class="stat-value">{{ fmt(cards.ahead.price) }}<span class="stat-unit">원/kg</span></p>
+                <p class="stat-meta">예상 범위 {{ fmt(cards.ahead.lower) }} ~ {{ fmt(cards.ahead.upper) }}</p>
+              </template>
+              <p v-else class="stat-meta">{{ forecastError || (cards ? '이 시장 예측이 없습니다' : '불러오는 중…') }}</p>
+            </div>
+            <div class="card stat">
+              <p class="stat-label">지난주 거래 물량 · {{ chartMarketName || '시장' }}</p>
+              <template v-if="cards?.volume">
+                <p class="stat-value">{{ fmt(cards.volume.kg / 1000, 1) }}<span class="stat-unit">톤</span></p>
+                <p v-if="cards.volume.changePct != null" class="stat-meta">전주보다 {{ formatPct(cards.volume.changePct) }}</p>
+              </template>
+              <p v-else class="stat-meta">{{ cards ? '최근 거래가 없습니다' : '불러오는 중…' }}</p>
+            </div>
+          </div>
+
+          <!-- 가격 추이와 예측: 저장성 4주, 단기 품목 2주 (REQ-PRD-001·002·006) -->
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">가격 추이와 {{ weeksAhead }}주 예측</h2>
+              <MarketSelect
+                v-if="forecastMarkets.length"
+                :model-value="chartMarketId"
+                :markets="chartMarkets"
+                @update:model-value="chooseMarket"
+              />
+            </div>
+            <p v-if="forecastError" class="error">{{ forecastError }}</p>
+            <ForecastChart v-else-if="chartSeries" :series="chartSeries" />
+            <LoadingSpinner v-else label="차트를 그리는 중…" />
+            <p v-if="weeksAhead < 4" class="footnote">
+              이 품목은 오래 저장하기 어려워 이번 주와 다음 주만 예측합니다.
+            </p>
+            <p class="footnote">
+              실제 평균가는 끝난 주의 확정 가격(전 등급)이고, 예측은 aT 정산 가격·달력·날씨로 학습한 모델 결과이며 참고용입니다.
+              띠는 80% 예측 범위입니다.
+            </p>
+          </div>
+
+          <!-- 예측 성적표: 지난 예측과 실제 가격 (REQ-PRD-005) -->
+          <div v-if="history" class="card">
+            <div class="card-head">
+              <h2 class="card-title">지난 예측은 얼마나 맞았나 · {{ chartMarketName }}</h2>
+              <p v-if="score" class="meta">끝난 {{ history.meta.weeks }}주 기록</p>
+            </div>
+            <p v-if="!score" class="hint">
+              아직 끝난 주의 예측이 없습니다. 예측한 주가 지나면 실제 가격과 나란히 보여 줍니다.
+            </p>
+            <template v-else>
+              <div class="tabs" role="tablist" aria-label="언제 한 예측인지">
+                <button
+                  v-for="h in scoreHorizons"
+                  :key="h"
+                  type="button"
+                  role="tab"
+                  :aria-selected="h === shownScoreHorizon"
+                  :class="{ active: h === shownScoreHorizon }"
+                  @click="scoreHorizon = h"
+                >
+                  {{ scoreHorizonLabel(h) }}
+                </button>
+              </div>
+              <div class="cards">
+                <div class="tile stat">
+                  <p class="stat-label">평균 오차</p>
+                  <p class="stat-value">{{ fmt(score.maePct, 1) }}<span class="stat-unit">%</span></p>
+                  <p class="stat-meta">예측가와 실제 평균가의 차이 (작을수록 좋음)</p>
+                </div>
+                <div class="tile stat">
+                  <p class="stat-label">예상 범위 적중<InfoTip term="range80" /></p>
+                  <p class="stat-value">{{ score.hits }}<span class="stat-unit">/ {{ score.count }}주</span></p>
+                  <p class="stat-meta">실제 가격이 예상 범위 안에 든 주 ({{ fmt(score.hitPct, 1) }}%)</p>
+                </div>
+              </div>
+              <p v-if="history.meta.weeks < SCORE_MIN_WEEKS" class="callout" role="note">
+                아직 {{ history.meta.weeks }}주치 기록이라 참고만 해 주세요. 주가 쌓일수록 믿을 만한 숫자가 됩니다.
+              </p>
+              <div class="table-wrap">
+                <table class="stack-on-mobile">
+                  <thead>
+                    <tr>
+                      <th scope="col">대상 주</th>
+                      <th scope="col" class="num">예측가 (원/kg)<span class="th-sub">예상 범위</span></th>
+                      <th scope="col" class="num">실제 평균가</th>
+                      <th scope="col" class="num">오차</th>
+                      <th scope="col">예상 범위</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="r in score.rows" :key="r.target_week">
+                      <td data-label="대상 주">
+                        {{ weekRange(r.target_week) }}
+                        <span v-if="r.holiday_near" class="badge badge--danger" title="명절 3주 이내인 주는 예측이 어긋나기 쉽습니다">명절</span>
+                      </td>
+                      <td class="num" data-label="예측가 (원/kg)">
+                        {{ fmt(r.pred_price) }}
+                        <span class="line">{{ fmt(r.lower80) }}~{{ fmt(r.upper80) }}</span>
+                      </td>
+                      <td class="num" data-label="실제 평균가"><span class="strong">{{ fmt(r.actual_price) }}</span></td>
+                      <td class="num" data-label="오차">{{ formatPct(r.error_pct) }}</td>
+                      <td data-label="예상 범위">
+                        <span class="badge" :class="{ 'badge--primary': r.in_range }">{{ r.in_range ? '안' : '밖' }}</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="footnote">
+                오차 = (예측가 − 실제 평균가) ÷ 실제 평균가. +는 예측이 실제보다 높았다는 뜻입니다. 맞지 않은 주도 빼지 않고 보여 줍니다.
+              </p>
+            </template>
+          </div>
+        </template>
 
         <!-- 과거 사례 요약 (REQ-HIS-002) -->
         <div v-if="cases" class="card">

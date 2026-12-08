@@ -1,17 +1,30 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import mascotUrl from '@/assets/mascot.svg'
 import { GUIDE_GREETING, GUIDE_TOPICS } from '@/constants/guide'
 import { useAuthStore } from '@/stores/auth'
+import { CHAT_MAX_LENGTH, chatAskRoute } from '@/utils/chat'
 
 // 서비스 안내 챗봇. 화면 오른쪽 아래 떠 있는 버튼을 누르면 작은 채팅 창이 열린다. App.vue에 한 번만 둔다.
 // 질문 버튼을 누르면 미리 써 둔 답(constants/guide.js)을 말풍선으로 보여 준다. 서버·LLM을 부르지 않는다.
-// 자유 질문은 AI 챗봇 화면(회원 전용)으로 보낸다.
+// 물어보는 입구는 여기 하나다: 회원은 창 아래 입력칸에 쓰면 AI 챗봇 화면(SCR-011)으로 가서 바로 전송된다.
+// 비회원에게는 입력칸 대신 가입 안내를 보여 준다.
 const HIDDEN_ROUTES = ['chat', 'login', 'signup'] // AI 챗봇 화면과 겹치거나 입력 폼을 가리는 화면
 
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
+const question = ref('')
+const remaining = computed(() => auth.user?.chat_remaining_today ?? null)
+
+// 질문을 들고 AI 챗봇 화면으로 간다 (실제 전송은 채팅 화면이 한다). 화면이 바뀌면 아래 watch가 창을 닫는다
+function askAi() {
+  const to = chatAskRoute(question.value)
+  if (!to) return
+  question.value = ''
+  router.push(to)
+}
 const open = ref(false)
 const messages = ref([]) // [{ role: 'user' | 'guide', text, links? }]
 const log = ref(null)
@@ -39,7 +52,7 @@ async function ask(topic) {
       <header>
         <div>
           <h2 class="card-title">팜잇 안내</h2>
-          <p class="sub">처음 오셨나요? 사용법을 알려 드려요</p>
+          <p class="sub">사용법 안내와 AI에게 묻기</p>
         </div>
         <button type="button" class="close" aria-label="안내 닫기" @click="open = false">✕</button>
       </header>
@@ -60,14 +73,28 @@ async function ask(topic) {
       <div class="chips">
         <button v-for="t in topics" :key="t.key" type="button" @click="ask(t)">{{ t.question }}</button>
       </div>
-      <RouterLink :to="{ name: 'chat' }" class="to-chat more-link">다른 질문은 AI 챗봇에게 물어보기 →</RouterLink>
+      <form v-if="auth.isLoggedIn" class="ask" @submit.prevent="askAi">
+        <label for="guide-ask" class="sr-only">AI 챗봇에게 직접 묻기</label>
+        <input
+          id="guide-ask"
+          v-model="question"
+          type="text"
+          :maxlength="CHAT_MAX_LENGTH"
+          placeholder="직접 묻기: 사과 잎에 갈색 반점이 생겼어요"
+        />
+        <button type="submit" :disabled="!question.trim()">묻기</button>
+      </form>
+      <p v-if="auth.isLoggedIn && remaining != null" class="sub">오늘 남은 질문 {{ remaining }}회</p>
+      <p v-else-if="!auth.isLoggedIn" class="sub">
+        직접 묻는 AI 챗봇은 <RouterLink :to="{ name: 'signup' }">가입</RouterLink>하면 쓸 수 있어요.
+      </p>
     </section>
 
     <button
       type="button"
       class="fab"
       :class="{ open }"
-      :aria-label="open ? '서비스 안내 닫기' : '서비스 안내 열기'"
+      :aria-label="open ? '안내·질문 창 닫기' : '안내·질문 창 열기'"
       :aria-expanded="open"
       aria-controls="guide-chat"
       @click="open = !open"
@@ -75,7 +102,7 @@ async function ask(topic) {
       <span v-if="open" aria-hidden="true">✕</span>
       <img v-else :src="mascotUrl" alt="" />
       <!-- 마우스를 올리면 버튼 왼쪽에 뜨는 말풍선 (닫혀 있을 때만) -->
-      <span v-if="!open" class="tip" aria-hidden="true">팜잇 사용법 안내</span>
+      <span v-if="!open" class="tip" aria-hidden="true">안내·질문하기</span>
     </button>
   </div>
 </template>
@@ -240,8 +267,44 @@ header {
 .chips button:hover {
   background: var(--color-background-mute);
 }
-.to-chat {
-  align-self: flex-end;
+/* 직접 묻기: 입력칸 + 버튼 한 줄 */
+.ask {
+  display: flex;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.ask input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius);
+  background: var(--color-background);
+}
+.ask input:focus {
+  outline: none;
+  border-color: var(--color-heading);
+  box-shadow: var(--focus-ring);
+}
+.ask button {
+  flex: none;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+.ask button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sub a {
+  color: var(--color-primary);
 }
 /* 모바일에서는 하단 탭 바(60px) 위로 올린다 */
 @media (max-width: 767px) {

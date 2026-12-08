@@ -107,7 +107,9 @@ watch(
 
 <template>
   <section class="search-view">
-    <h1 class="page-title">검색</h1>
+    <header class="page-head">
+      <h1 class="page-title">검색</h1>
+    </header>
 
     <form class="search-form" role="search" @submit.prevent="submit">
       <input

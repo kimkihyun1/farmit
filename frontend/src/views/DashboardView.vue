@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { fetchAlerts, fetchCases } from '@/api/alerts'
 import { fetchMonthlyTasks, fetchWeeklyFarmInfo } from '@/api/farming'
 import http from '@/api/http'
@@ -17,7 +17,6 @@ import { useCurrentItemStore } from '@/stores/currentItem'
 import { BRIEFING_EMPTY_TEXT, buildBriefing, weeklyChange } from '@/utils/briefing'
 import { addDays, formatKstDateTime, mondayOf, todayKst } from '@/utils/dates'
 import { CASE_TYPES, alertTypeLabel, caseTypeLabel, formatPct, regionText } from '@/utils/alerts'
-import { CHAT_MAX_LENGTH, chatAskRoute } from '@/utils/chat'
 import { formatWon, priceChange, summarizeForecast, summarizeRealtime, summarizeMonthly } from '@/utils/dashboard'
 import { summarizeWeeklyFarm, weeklyPeriodText } from '@/utils/farming'
 import { realtimeState, realtimeStatusText } from '@/utils/realtime'
@@ -158,24 +157,6 @@ async function loadFarmWeek() {
 
 const farmWeekSummary = computed(() => summarizeWeeklyFarm(farmWeek.value?.data))
 const farmWeekPeriod = computed(() => weeklyPeriodText(farmWeek.value?.data?.week_start, farmWeek.value?.data?.week_end))
-
-// 채팅 입력창. Enter = 질문하기, Shift+Enter = 줄바꿈 (채팅 화면과 같은 동작)
-const router = useRouter()
-const chatText = ref('')
-const chatRemaining = computed(() => auth.user?.chat_remaining_today ?? null)
-
-function goChat() {
-  const to = chatAskRoute(chatText.value)
-  if (to) router.push(to)
-}
-
-function onChatKeydown(e) {
-  // 한글 조합 중(isComposing) Enter는 글자 확정이라 이동하지 않는다 (ChatView onKeydown과 같은 규칙)
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-    e.preventDefault()
-    goChat()
-  }
-}
 
 // 이번 주 예측. 503 DATA_NOT_READY(예측 대상인데 아직 예측 행이 없음)는 안내로
 const forecast = ref(null) // { data, meta }
@@ -609,7 +590,7 @@ const quickActions = computed(() => {
         </template>
       </article>
 
-      <!-- 바로 하기: 자주 가는 화면으로 한 번에 + ⑥ 채팅 입력창 (회원) -->
+      <!-- 바로 하기: 자주 가는 화면으로 한 번에 (질문은 오른쪽 아래 안내·질문 버튼에서) -->
       <article class="card">
         <header class="card-head">
           <h2 class="card-title">바로 하기</h2>
@@ -623,25 +604,6 @@ const quickActions = computed(() => {
             </RouterLink>
           </li>
         </ul>
-        <!-- ⑥ 채팅 입력창: 보내면 채팅 화면으로 가서 질문 칸을 채운다 (실제 전송은 채팅 화면에서) -->
-        <form v-if="!isGuest" class="ask" @submit.prevent="goChat">
-          <label for="dashboard-chat" class="ask-label">AI 농사 도우미에게 물어보기</label>
-          <div class="ask-row">
-            <textarea
-              id="dashboard-chat"
-              v-model="chatText"
-              rows="1"
-              :maxlength="CHAT_MAX_LENGTH"
-              placeholder="예: 사과 잎에 갈색 반점이 생겼어요"
-              @keydown="onChatKeydown"
-            ></textarea>
-            <BaseButton type="submit" variant="primary" :disabled="!chatText.trim()">질문하기</BaseButton>
-          </div>
-          <p class="ask-meta">
-            <RouterLink :to="{ name: 'chat' }">채팅 열기</RouterLink>
-            <template v-if="chatRemaining != null"> · 오늘 남은 질문 {{ chatRemaining }}회</template>
-          </p>
-        </form>
       </article>
 
       <!-- ② 이번 주 예측 (K13): 이번 주 예측가가 높은 시장 3곳 -->
@@ -832,53 +794,6 @@ const quickActions = computed(() => {
   color: var(--color-primary);
 }
 
-/* 채팅 입력: '바로 하기' 카드 아래쪽, 가는 선으로만 나눈다 */
-.ask {
-  margin-top: auto;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
-}
-.ask-label {
-  display: block;
-  margin-bottom: var(--space-2);
-  font-size: var(--font-size-sm);
-  font-weight: 700;
-  color: var(--color-heading);
-}
-.ask-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.ask-row textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: var(--color-background-soft);
-  color: var(--color-text);
-  resize: none; /* 검색창처럼 한 줄. 긴 질문은 채팅 화면에서 */
-}
-.ask-row textarea:focus {
-  outline: none;
-  border-color: var(--color-heading);
-  background: var(--color-background);
-  box-shadow: var(--focus-ring);
-}
-.ask-row :deep(.base-button) {
-  min-height: 44px;
-}
-.ask-meta {
-  margin-top: var(--space-2);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-.ask-meta a {
-  color: var(--color-text-muted);
-}
-
 /* 핵심 숫자 줄: PC 3칸, 좁으면 1칸. 화면에서 가장 먼저 읽히는 곳 */
 .prices {
   margin-bottom: var(--space-4);
@@ -987,7 +902,6 @@ const quickActions = computed(() => {
 /* 바로 하기: 한 줄에 할 일 이름 + 짧은 설명 + 화살표 */
 .actions {
   padding: 0;
-  margin-bottom: var(--space-3);
   list-style: none;
 }
 .actions li + li {

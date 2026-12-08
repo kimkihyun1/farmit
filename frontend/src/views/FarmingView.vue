@@ -97,26 +97,20 @@ onMounted(async () => {
 
 <template>
   <section class="farming-view">
-    <div class="page-head">
+    <!-- 제목 줄: 제목 + 지금 보는 품목 + 핵심 버튼 -->
+    <header class="page-head">
       <h1 class="page-title">재배 정보</h1>
-      <!-- 증상 진단(SCR-013)에 지금 보는 품목을 넘긴다. 회원 전용이라 비로그인이면 가드가 로그인 안내로 보낸다 -->
-      <BaseButton v-if="itemId" variant="primary" :to="{ name: 'diagnose', query: { item_id: itemId } }">
-        증상 진단
-      </BaseButton>
-    </div>
-
-    <form class="filters" @submit.prevent>
-      <label>
-        <span>품목</span>
-        <ItemSelect v-model="itemId" :items="items" />
-      </label>
-      <label v-if="tab === 'monthly'">
-        <span>기준 월</span>
-        <select v-model="month">
-          <option v-for="m in 12" :key="m" :value="m">{{ m }}월{{ m === thisMonth ? ' (이번 달)' : '' }}</option>
-        </select>
-      </label>
-    </form>
+      <div class="head-side">
+        <label class="item-select">
+          품목
+          <ItemSelect v-model="itemId" :items="items" />
+        </label>
+        <!-- 증상 진단(SCR-013)에 지금 보는 품목을 넘긴다. 회원 전용이라 비로그인이면 가드가 로그인 안내로 보낸다 -->
+        <BaseButton v-if="itemId" variant="primary" :to="{ name: 'diagnose', query: { item_id: itemId } }">
+          증상 진단
+        </BaseButton>
+      </div>
+    </header>
 
     <div class="tabs" role="tablist" aria-label="재배 정보">
       <button
@@ -133,6 +127,19 @@ onMounted(async () => {
     </div>
 
     <div class="card" role="tabpanel">
+      <!-- 이번 달 할 일: 기준 월 선택은 카드 머리말에 둔다 (불러오는 중·오류·빈 상태에서도 월을 바꿀 수 있게 상태 문구 밖) -->
+      <header v-if="tab === 'monthly'" class="card-head">
+        <h2 class="card-title">
+          {{ month }}월 할 일<template v-if="data?.item"> ({{ data.item.name }})</template>
+        </h2>
+        <label class="month-select">
+          기준 월
+          <select v-model="month">
+            <option v-for="m in 12" :key="m" :value="m">{{ m }}월{{ m === thisMonth ? ' (이번 달)' : '' }}</option>
+          </select>
+        </label>
+      </header>
+
       <LoadingSpinner v-if="loading && !data" label="재배 정보를 불러오는 중…" />
       <p v-else-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
       <EmptyState
@@ -144,7 +151,6 @@ onMounted(async () => {
       <div v-else-if="data" :class="{ dim: loading }">
         <!-- ① 이번 달 할 일 -->
         <template v-if="tab === 'monthly'">
-          <h2 class="card-title">{{ data.month }}월 할 일 ({{ data.item.name }})</h2>
           <template v-for="g in MONTHLY_GROUPS" :key="g.key">
             <div v-if="data[g.key]?.length" class="group" :class="`group-${g.key}`">
               <h3>{{ g.label }}</h3>
@@ -237,19 +243,29 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.filters {
+/* 제목 줄 오른쪽: 품목 선택 + 증상 진단 버튼 */
+.head-side {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-4);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
 }
-.filters > label {
+.item-select,
+.month-select {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   font-size: var(--font-size-sm);
-  font-weight: 700;
-  color: var(--color-heading);
+  color: var(--color-text-muted);
+}
+/* 좁은 화면에서는 기준 월 선택이 제목 아래로 내려간다. 머리말이 아래 여백을 가지므로 제목(h2) 여백은 뺀다 */
+.card-head {
+  flex-wrap: wrap;
+}
+.card-head h2 {
+  margin-bottom: 0;
 }
 select {
   min-height: 40px;

@@ -92,7 +92,14 @@ function followUp(candidate = null) {
 
 <template>
   <section class="diagnose-view">
-    <h1 class="page-title">증상 진단</h1>
+    <!-- 제목 줄: 제목 + 지금 보는 품목 -->
+    <header class="page-head">
+      <h1 class="page-title">증상 진단</h1>
+      <label class="item-select">
+        품목
+        <ItemSelect v-model="itemId" :items="items" />
+      </label>
+    </header>
     <p class="lead">작물에 보이는 증상을 적으면 농촌진흥청 병해충·현장기술지원·상담 사례 자료에서 의심되는 병해충을 찾아 드립니다.</p>
 
     <form
@@ -104,10 +111,6 @@ function followUp(candidate = null) {
       @drop="onDrop"
       @paste="onPaste"
     >
-      <label>
-        <span>품목</span>
-        <ItemSelect v-model="itemId" :items="items" />
-      </label>
       <label class="symptom">
         <span>증상 설명</span>
         <textarea
@@ -193,9 +196,17 @@ function followUp(candidate = null) {
 </template>
 
 <style scoped>
-/* 제목 바로 아래 한 줄 설명이 붙으므로 제목 아래 여백을 줄인다 */
-.page-title {
+/* 제목 줄 바로 아래 한 줄 설명이 붙으므로 제목 줄 아래 여백을 줄인다 */
+.page-head {
   margin-bottom: var(--space-1);
+}
+.item-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 .lead,
 .count {
@@ -232,10 +243,6 @@ textarea {
   color: var(--color-text);
   font: inherit;
   font-weight: 400;
-}
-/* 품목 선택 상자(ItemSelect)는 폼 너비만큼 늘어나지 않게 */
-.search-select {
-  max-width: 240px;
 }
 textarea {
   resize: vertical;

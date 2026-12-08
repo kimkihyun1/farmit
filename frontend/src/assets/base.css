@@ -133,3 +133,9 @@ textarea {
   font: inherit;
   color: inherit;
 }
+
+/* 스크롤바: 얇게, 회색 톤에 맞춘다 (트랙은 투명, 화살표 버튼 없음). 다크 모드는 토큰 값이 바뀌어 따라온다. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-hover) transparent;
+}

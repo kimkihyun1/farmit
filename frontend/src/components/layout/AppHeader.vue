@@ -1,26 +1,16 @@
 <script setup>
 import { computed, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { useAlertStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentItemStore } from '@/stores/currentItem'
 import ThemeToggle from './ThemeToggle.vue'
-import { useNav } from './useNav'
 import mascotUrl from '@/assets/mascot.svg'
 
-// 공통 상단 메뉴 (docs/screens.md 1절). 메뉴 목록은 constants/navigation.js 하나에서 읽는다.
-// PC: 로고 · 5개 메뉴 · 검색/알림/내 정보/로그아웃. 모바일(768px 미만): 메뉴는 하단 탭 바(AppTabBar)로 옮기고 여기는 아이콘만.
-// 회원 전용 화면의 메뉴는 로그인했을 때만 보인다 (REQ-USR-002 수용 기준, useNav가 거른다).
+// 모바일(768px 미만) 위쪽 막대 (docs/screens.md 1절): 로고 · 다크 모드 · 검색 · 알림 · 내 정보.
+// PC에서는 화면에 보이지 않고 옆 메뉴(AppSidebar)가 대신한다. 그래도 항상 붙어 있으므로
+// 로그인 상태에 따라 읽지 않은 알림 수를 불러오는 일은 여기서 한다.
 const auth = useAuthStore()
-const router = useRouter()
-const { sections, current } = useNav()
-
-// 로그아웃 뒤에는 회원 전용 화면에 남아 있으면 안 되므로 로그인 화면으로 보낸다.
-// 로그아웃 버튼은 SCR-015 내 정보에도 있다. PC에서는 어느 화면에서든 바로 나갈 수 있게 헤더에도 둔다 (K14에서 둘 다 두기로 함)
-async function logout() {
-  await auth.logout()
-  router.push({ name: 'login' })
-}
 
 // 읽지 않은 알림 수 (stores/alerts). 로그인하면 불러오고, 로그아웃하면 지운다. null·0이면 숫자를 숨긴다.
 // 상세 화면에서 읽음 처리하면 스토어가 줄여서 여기도 바로 바뀐다.
@@ -47,19 +37,6 @@ watch(
         팜잇
       </RouterLink>
 
-      <nav class="menu" aria-label="주 메뉴">
-        <RouterLink
-          v-for="s in sections"
-          :key="s.key"
-          :to="{ name: s.pages[0].name }"
-          class="menu-link"
-          :class="{ active: current?.key === s.key }"
-          :aria-current="current?.key === s.key ? 'page' : undefined"
-        >
-          {{ s.label }}
-        </RouterLink>
-      </nav>
-
       <div class="utils">
         <ThemeToggle />
         <RouterLink :to="{ name: 'search' }" class="icon-link" aria-label="검색">
@@ -81,8 +58,7 @@ watch(
             <path d="M4 21a8 8 0 0 1 16 0" />
           </svg>
         </RouterLink>
-        <button v-if="auth.isLoggedIn" type="button" class="text-link logout" @click="logout">로그아웃</button>
-        <RouterLink v-else :to="{ name: 'login' }" class="text-link login">로그인</RouterLink>
+        <RouterLink v-if="!auth.isLoggedIn" :to="{ name: 'login' }" class="text-link login">로그인</RouterLink>
       </div>
     </div>
   </header>
@@ -90,6 +66,7 @@ watch(
 
 <style scoped>
 .app-header {
+  display: none;
   position: sticky;
   top: 0;
   z-index: 20;
@@ -97,13 +74,11 @@ watch(
   background: var(--color-background);
 }
 .bar {
-  max-width: 1280px;
-  margin: 0 auto;
   padding: 0 var(--space-4);
-  min-height: 60px;
+  min-height: 52px;
   display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-4);
 }
 .logo {
   display: flex;
@@ -116,30 +91,6 @@ watch(
 }
 .logo-mark {
   height: 34px;
-}
-.menu {
-  align-self: stretch;
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-5);
-}
-/* 선 탭: 지금 있는 메뉴만 짙은 글자 + 아래 2px 선 */
-.menu-link {
-  display: flex;
-  align-items: center;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px; /* 막대 아래 구분선 위에 겹친다 */
-  color: var(--color-text-muted);
-  font-weight: 700;
-  text-decoration: none;
-}
-.menu-link:hover {
-  color: var(--color-heading);
-}
-/* 지금 있는 메뉴: 하위 화면(예: 과거 사례)에 있어도 '가격 통계'가 켜진다 */
-.menu-link.active {
-  border-bottom-color: var(--color-heading);
-  color: var(--color-heading);
 }
 .utils {
   margin-left: auto;
@@ -204,14 +155,10 @@ svg {
   text-align: center;
 }
 
-/* 모바일: 메뉴는 하단 탭 바로, 로그아웃은 내 정보 화면으로 */
+/* 모바일에서만 보인다. 메뉴는 하단 탭 바, 로그아웃은 내 정보 화면에 있다 */
 @media (max-width: 767px) {
-  .bar {
-    min-height: 52px;
-  }
-  .menu,
-  .logout {
-    display: none;
+  .app-header {
+    display: block;
   }
 }
 </style>

@@ -130,12 +130,34 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
 
 <template>
   <section class="sales-view">
-    <div class="page-head">
+    <header class="page-head">
       <h1 class="page-title">판매 기록</h1>
       <BaseButton v-if="!editing" variant="primary" @click="openForm()">기록 추가</BaseButton>
-    </div>
+    </header>
 
     <p v-if="codesError" class="error" role="alert">{{ codesError }}</p>
+    <!-- 합계는 페이지가 아니라 기간 전체 (api.md 2.6 meta) -->
+    <dl v-if="meta" class="stat-row">
+      <div class="card">
+        <dt class="stat-label">받은 금액 합계</dt>
+        <dd class="stat-value">{{ fmt(meta.total_amount_won) }}<span class="stat-unit">원</span></dd>
+        <dd class="stat-meta">{{ rangeText }}</dd>
+      </div>
+      <div class="card">
+        <dt class="stat-label">총 물량</dt>
+        <dd class="stat-value">{{ fmt(meta.total_volume_kg, 1) }}<span class="stat-unit">kg</span></dd>
+        <dd class="stat-meta">{{ fmt(meta.total) }}건</dd>
+      </div>
+      <div class="card">
+        <dt class="stat-label">시장 평균 대비</dt>
+        <template v-if="report?.overall">
+          <dd class="stat-value">{{ formatVsAvg(report.overall.vs_avg_pct).text }}</dd>
+          <dd class="stat-meta">비교한 기록 {{ report.compared }}건</dd>
+        </template>
+        <dd v-else class="stat-meta">비교할 기록이 아직 없습니다</dd>
+      </div>
+    </dl>
+
     <div v-if="editing" ref="formCard" class="card form-card">
       <!-- key: 다른 기록을 수정하러 바꾸면 폼을 새로 만들어 입력값을 다시 채운다 -->
       <SaleForm
@@ -158,35 +180,73 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
       <button type="button" class="close" aria-label="닫기" @click="result = null">×</button>
     </div>
 
-    <div class="group" role="radiogroup" aria-label="기간">
-      <span>기간</span>
-      <div class="segmented">
-        <label v-for="r in SALE_RANGES" :key="r.value" :class="{ active: rangeValue === r.value }">
-          <input v-model="rangeValue" type="radio" name="range" :value="r.value" />
-          {{ r.label }}
-        </label>
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">기록 목록</h2>
+        <div class="segmented" role="radiogroup" aria-label="기간">
+          <label v-for="r in SALE_RANGES" :key="r.value" :class="{ active: rangeValue === r.value }">
+            <input v-model="rangeValue" type="radio" name="range" :value="r.value" />
+            {{ r.label }}
+          </label>
+        </div>
       </div>
-    </div>
+      <LoadingSpinner v-if="loading && !rows.length" label="판매 기록을 불러오는 중…" />
+      <p v-else-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+      <EmptyState
+        v-else-if="!rows.length"
+        title="이 기간에는 판매 기록이 없습니다"
+        description="기간을 늘려 보거나 판매 기록을 추가해 보세요."
+      >
+        <BaseButton v-if="!editing" @click="openForm()">기록 추가</BaseButton>
+      </EmptyState>
+      <div v-else class="table-wrap" :class="{ dim: loading }">
+        <table class="stack-on-mobile">
+          <thead>
+            <tr>
+              <th scope="col">날짜</th>
+              <th scope="col">시장</th>
+              <th scope="col">품목</th>
+              <th scope="col">등급</th>
+              <th scope="col" class="num">물량</th>
+              <th scope="col" class="num">받은 금액</th>
+              <th scope="col" class="num">kg당</th>
+              <th scope="col" class="num">평균 대비</th>
+              <th scope="col"><span class="sr-only">수정</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in rows" :key="r.id">
+              <td class="nowrap" data-label="날짜">{{ r.sale_date }}</td>
+              <td data-label="시장">{{ r.market_name }}</td>
+              <td data-label="품목">{{ r.item_name }}</td>
+              <td data-label="등급">{{ gradeLabel(r.grade) }}</td>
+              <td class="num" data-label="물량">{{ fmt(r.volume_kg, 1) }}kg</td>
+              <td class="num" data-label="받은 금액">{{ fmt(r.amount_won) }}원</td>
+              <td class="num" data-label="kg당">{{ fmt(r.unit_price) }}원</td>
+              <td class="num" :class="`vs ${formatVsAvg(r.vs_avg_pct).tone}`" data-label="평균 대비">
+                {{ formatVsAvg(r.vs_avg_pct).text }}
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="link"
+                  :aria-label="`${r.sale_date} ${r.market_name} ${r.item_name} 기록 수정`"
+                  @click="openForm(r)"
+                >
+                  수정
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-    <!-- 합계는 페이지가 아니라 기간 전체 (api.md 2.6 meta) -->
-    <dl v-if="meta" class="card totals">
-      <div>
-        <dt class="stat-label">기간</dt>
-        <dd>{{ rangeText }}</dd>
-      </div>
-      <div>
-        <dt class="stat-label">건수</dt>
-        <dd>{{ fmt(meta.total) }}건</dd>
-      </div>
-      <div>
-        <dt class="stat-label">총 물량</dt>
-        <dd>{{ fmt(meta.total_volume_kg, 1) }}kg</dd>
-      </div>
-      <div>
-        <dt class="stat-label">받은 금액 합계</dt>
-        <dd>{{ fmt(meta.total_amount_won) }}원</dd>
-      </div>
-    </dl>
+      <nav v-if="totalPages > 1" class="pager" aria-label="페이지">
+        <button type="button" :disabled="page <= 1 || loading" @click="page--">이전</button>
+        <span>{{ page }} / {{ totalPages }}</span>
+        <button type="button" :disabled="page >= totalPages || loading" @click="page++">다음</button>
+      </nav>
+    </div>
 
     <!-- 판매 성적 리포트 (REQ-SAL-005): 기간 전체를 월별·시장별로, 물량 가중 평균 -->
     <section v-if="report || reportError" class="card report" aria-labelledby="report-title">
@@ -252,83 +312,18 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
         </div>
       </template>
     </section>
-
-    <div class="card">
-      <LoadingSpinner v-if="loading && !rows.length" label="판매 기록을 불러오는 중…" />
-      <p v-else-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
-      <EmptyState
-        v-else-if="!rows.length"
-        title="이 기간에는 판매 기록이 없습니다"
-        description="기간을 늘려 보거나 판매 기록을 추가해 보세요."
-      >
-        <BaseButton v-if="!editing" variant="primary" @click="openForm()">기록 추가</BaseButton>
-      </EmptyState>
-      <div v-else class="table-wrap" :class="{ dim: loading }">
-        <table class="stack-on-mobile">
-          <thead>
-            <tr>
-              <th scope="col">날짜</th>
-              <th scope="col">시장</th>
-              <th scope="col">품목</th>
-              <th scope="col">등급</th>
-              <th scope="col" class="num">물량</th>
-              <th scope="col" class="num">받은 금액</th>
-              <th scope="col" class="num">kg당</th>
-              <th scope="col" class="num">평균 대비</th>
-              <th scope="col"><span class="sr-only">수정</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="r in rows" :key="r.id">
-              <td class="nowrap" data-label="날짜">{{ r.sale_date }}</td>
-              <td data-label="시장">{{ r.market_name }}</td>
-              <td data-label="품목">{{ r.item_name }}</td>
-              <td data-label="등급">{{ gradeLabel(r.grade) }}</td>
-              <td class="num" data-label="물량">{{ fmt(r.volume_kg, 1) }}kg</td>
-              <td class="num" data-label="받은 금액">{{ fmt(r.amount_won) }}원</td>
-              <td class="num" data-label="kg당">{{ fmt(r.unit_price) }}원</td>
-              <td class="num" :class="`vs ${formatVsAvg(r.vs_avg_pct).tone}`" data-label="평균 대비">
-                {{ formatVsAvg(r.vs_avg_pct).text }}
-              </td>
-              <td>
-                <button
-                  type="button"
-                  class="link"
-                  :aria-label="`${r.sale_date} ${r.market_name} ${r.item_name} 기록 수정`"
-                  @click="openForm(r)"
-                >
-                  수정
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <nav v-if="totalPages > 1" class="pager" aria-label="페이지">
-        <button type="button" :disabled="page <= 1 || loading" @click="page--">이전</button>
-        <span>{{ page }} / {{ totalPages }}</span>
-        <button type="button" :disabled="page >= totalPages || loading" @click="page++">다음</button>
-      </nav>
-    </div>
   </section>
 </template>
 
 <style scoped>
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin-bottom: var(--space-4);
-  font-size: var(--font-size-sm);
-  font-weight: 700;
-  color: var(--color-heading);
+.card-head {
+  flex-wrap: wrap;
 }
 .segmented {
   display: flex;
   flex-wrap: wrap;
-  align-self: flex-start;
   gap: 2px;
+  font-size: var(--font-size-sm);
   padding: 2px;
   border: 1px solid var(--color-border-hover);
   border-radius: var(--radius-pill);
@@ -352,19 +347,14 @@ const fmt = (v, digits = 0) => Number(v).toLocaleString('ko-KR', { maximumFracti
   opacity: 0;
   pointer-events: none;
 }
-.totals {
+.stat-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--space-3) var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
   margin-bottom: var(--space-4);
-}
-.totals dd {
-  font-weight: 700;
-  color: var(--color-heading);
-  font-variant-numeric: tabular-nums;
 }
 .report {
-  margin-bottom: var(--space-4);
+  margin-top: var(--space-4);
 }
 .report h3 {
   margin: var(--space-4) 0 var(--space-1);

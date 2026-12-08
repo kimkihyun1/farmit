@@ -1,26 +1,36 @@
 import { describe, expect, it } from 'vitest'
-import { SECTIONS, sectionOf, visibleSections } from '@/constants/navigation'
+import { SECTIONS, isPage, sectionOf, visibleSections } from '@/constants/navigation'
 
 // router/index.js의 회원 전용 화면 (requiresAuth)
-const MEMBER_ONLY = new Set(['dashboard', 'recommend', 'sales', 'diagnose', 'chat'])
+const MEMBER_ONLY = new Set(['recommend', 'sales', 'diagnose', 'chat', 'alerts'])
 const isMemberOnly = (name) => MEMBER_ONLY.has(name)
 
 describe('공통 메뉴 (docs/screens.md 1절)', () => {
-  it('로그인하면 5개 메뉴와 하위 화면이 모두 보인다', () => {
+  it('로그인하면 5개 묶음과 그 안의 화면이 모두 보인다', () => {
     const s = visibleSections(true, isMemberOnly)
-    expect(s.map((x) => x.label)).toEqual(['홈', '가격 통계', '판매 추천', '재배 정보', 'AI 챗봇'])
+    expect(s.map((x) => x.label)).toEqual(['오늘', '시세', '판매', '농사', '도움'])
+    expect(s.find((x) => x.key === 'today').pages.map((p) => p.name)).toEqual(['dashboard', 'alerts'])
     expect(s.find((x) => x.key === 'farm').pages.map((p) => p.name)).toEqual(['farming', 'diagnose'])
   })
 
-  it('비회원에게는 회원 전용 화면을 숨기고, 다 숨겨진 메뉴는 뺀다 (REQ-USR-002)', () => {
+  it('비회원에게는 회원 전용 화면을 숨기고, 다 숨겨진 묶음은 뺀다 (REQ-USR-002)', () => {
     const s = visibleSections(false, isMemberOnly)
-    expect(s.map((x) => x.key)).toEqual(['market', 'farm'])
+    expect(s.map((x) => x.key)).toEqual(['today', 'market', 'farm', 'help'])
+    expect(s.find((x) => x.key === 'today').pages.map((p) => p.name)).toEqual(['dashboard']) // 알림은 회원 전용
     expect(s.find((x) => x.key === 'farm').pages.map((p) => p.name)).toEqual(['farming']) // 증상 진단은 회원 전용
+    expect(s.find((x) => x.key === 'help').pages.map((p) => p.name)).toEqual(['search']) // AI 챗봇은 회원 전용
   })
 
-  it('라우트가 속한 메뉴를 찾는다 (메뉴 밖 화면은 null)', () => {
+  it('라우트가 속한 묶음을 찾는다 (메뉴 밖 화면은 null)', () => {
     expect(sectionOf(SECTIONS, 'cases').key).toBe('market')
     expect(sectionOf(SECTIONS, 'sales').key).toBe('sell')
-    expect(sectionOf(SECTIONS, 'alerts')).toBeNull()
+    expect(sectionOf(SECTIONS, 'mypage')).toBeNull()
+  })
+
+  it('딸린 화면(알림 상세)은 원래 화면의 메뉴가 켜진다', () => {
+    expect(sectionOf(SECTIONS, 'alert-detail').key).toBe('today')
+    const alerts = SECTIONS[0].pages[1]
+    expect(isPage(alerts, 'alert-detail')).toBe(true)
+    expect(isPage(alerts, 'dashboard')).toBe(false)
   })
 })

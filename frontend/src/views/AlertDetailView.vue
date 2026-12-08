@@ -107,13 +107,16 @@ const chatQuestion = computed(() => (alert.value ? `"${alert.value.title}" 알�
     </div>
 
     <template v-else-if="alert">
-      <header class="head">
-        <span class="badge" :class="alert.event_type">{{ alertTypeLabel(alert.event_type) }}</span>
-        <h1 class="page-title">{{ alert.title }}</h1>
-        <p class="sub">
-          {{ regionText(alert) }} ·
-          <time :datetime="alert.occurred_at">{{ formatKstDateTime(alert.occurred_at) }}</time>
-        </p>
+      <!-- ① 무슨 일인가: 제목 · 종류·지역·시각 · 내용 -->
+      <header class="page-head">
+        <div class="head-main">
+          <h1 class="page-title">{{ alert.title }}</h1>
+          <p class="sub">
+            <span class="badge" :class="alert.event_type">{{ alertTypeLabel(alert.event_type) }}</span>
+            {{ regionText(alert) }} ·
+            <time :datetime="alert.occurred_at">{{ formatKstDateTime(alert.occurred_at) }}</time>
+          </p>
+        </div>
       </header>
 
       <div class="card">
@@ -128,25 +131,7 @@ const chatQuestion = computed(() => (alert.value ? `"${alert.value.title}" 알�
         <a :href="alert.source_url" target="_blank" rel="noopener noreferrer" class="source">출처 원문 보기 ↗</a>
       </div>
 
-      <div v-if="alert.checklist" class="card">
-        <h2 class="card-title">대응 체크리스트</h2>
-        <div class="checklist">
-          <div>
-            <h3>사전 대비</h3>
-            <ul>
-              <li v-for="t in alert.checklist.before" :key="t">{{ t }}</li>
-            </ul>
-          </div>
-          <div>
-            <h3>사후 조치</h3>
-            <ul>
-              <li v-for="t in alert.checklist.after" :key="t">{{ t }}</li>
-            </ul>
-          </div>
-        </div>
-        <p v-for="s in alert.checklist.sources" :key="s.name" class="muted small">{{ s.name }}</p>
-      </div>
-
+      <!-- ② 과거 비슷한 때 가격이 어땠나 -->
       <div v-if="caseSummary" class="card">
         <h2 class="card-title">비슷했던 과거 사례 ({{ caseItem.name || '이 품목' }})</h2>
         <template v-if="caseSummary.events">
@@ -185,6 +170,26 @@ const chatQuestion = computed(() => (alert.value ? `"${alert.value.title}" 알�
         </RouterLink>
       </div>
 
+      <!-- ③ 할 일 · 관련 화면 -->
+      <div v-if="alert.checklist" class="card">
+        <h2 class="card-title">대응 체크리스트</h2>
+        <div class="checklist">
+          <div>
+            <h3>사전 대비</h3>
+            <ul>
+              <li v-for="t in alert.checklist.before" :key="t">{{ t }}</li>
+            </ul>
+          </div>
+          <div>
+            <h3>사후 조치</h3>
+            <ul>
+              <li v-for="t in alert.checklist.after" :key="t">{{ t }}</li>
+            </ul>
+          </div>
+        </div>
+        <p v-for="s in alert.checklist.sources" :key="s.name" class="muted small">{{ s.name }}</p>
+      </div>
+
       <div class="actions">
         <BaseButton variant="primary" :to="{ name: 'chat', query: { q: chatQuestion } }">채팅으로 물어보기</BaseButton>
       </div>
@@ -199,12 +204,11 @@ const chatQuestion = computed(() => (alert.value ? `"${alert.value.title}" 알�
   color: var(--color-text-muted);
   text-decoration: none;
 }
-.head {
-  margin-bottom: var(--space-5);
+/* 제목과 종류·지역·시각 줄은 한 묶음 */
+.head-main {
+  min-width: 0;
 }
-/* 배지·제목·지역 줄은 한 묶음: 전역 .page-title의 아래 여백 대신 .head 아래 여백을 쓴다 */
 .page-title {
-  margin: var(--space-1) 0;
   overflow-wrap: anywhere;
 }
 .card-title {
@@ -217,6 +221,11 @@ h3 {
   color: var(--color-heading);
 }
 .sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-1);
   color: var(--color-text-muted);
 }
 .small {
