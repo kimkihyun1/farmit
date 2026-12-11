@@ -45,7 +45,8 @@ export function applyChatEvent(reply, name, data) {
   else if (name === 'delta') {
     reply.status = ''
     reply.content += data.text
-  } else if (name === 'sources') reply.sources = data.sources
+  } else if (name === 'reset') reply.content = '' // 지금까지 그린 글은 버려진 글이다 (에이전트가 도구를 한 번 더 불렀다)
+  else if (name === 'sources') reply.sources = data.sources
   else if (name === 'done') {
     // 화면은 조각으로 그린 글을 최종 answer(면책 문구 포함)로 바꿔 쓴다
     Object.assign(reply, {

@@ -57,3 +57,13 @@ export async function setTodoDone(id, done) {
   const res = await http.patch(`/todos/${id}`, { done })
   return res.data.data
 }
+
+/**
+ * 할 일 방법 설명 POST /api/todos/{id}/explain (REQ-AGT-006). 채팅 하루 한도 1회를 쓴다 (다시 누르면 저장된 설명, 한도 안 씀).
+ * 반환: { todo_id, title, explanation | null, message?, terms: [{ term, definition, source, url }],
+ *        sources: [{ n, title, source_label, url, source_type }], cached, disclaimer }
+ */
+export async function explainTodo(id) {
+  const res = await http.post(`/todos/${id}/explain`, null, { timeout: 60000 })
+  return res.data.data
+}

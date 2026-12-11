@@ -1,14 +1,16 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { createBrief, fetchTodayBriefs, setTodoDone } from '@/api/myfarm'
+import { createBrief, explainTodo, fetchTodayBriefs, setTodoDone } from '@/api/myfarm'
 import BaseButton from '@/components/common/BaseButton.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useToastStore } from '@/stores/toast'
+import { splitCitations } from '@/utils/chat'
 import { sourceLabels, todoProgress } from '@/utils/myfarm'
 
 // 홈의 "내 농사 오늘 할 일" (REQ-AGT-003·004, docs/api.md 2.11).
 // 내 농사마다 에이전트가 만든 할 일을 이유·근거와 함께 보여 주고 체크한다.
 // 오늘 것이 아직 없으면(아침 배치 전, 오늘 등록) 그 자리에서 한 번 만든다. 회원에게만 쓴다.
+// 할 일의 "어떻게 하나요?"를 누르면 재배 자료에서 찾은 방법 설명을 그 아래에 펼친다 (REQ-AGT-006).
 const toast = useToastStore()
 
 const rows = ref(null) // [{ farm, brief }] · null = 불러오는 중
@@ -55,6 +57,26 @@ async function toggle(todo) {
   } catch {
     todo.done = !done
     toast.show('체크를 저장하지 못했습니다. 잠시 후 다시 해 주세요.')
+  }
+}
+
+// 방법 설명 펼치기·접기. 처음 펼칠 때 한 번만 받아 온다 (하루 질문 한도 1회를 쓴다)
+async function toggleHow(todo) {
+  if (todo.how) {
+    todo.how.open = !todo.how.open
+    if (!todo.how.open || todo.how.data || todo.how.loading) return
+  } else {
+    todo.how = { open: true, loading: false, data: null, error: '' }
+  }
+  const how = todo.how
+  how.loading = true
+  how.error = ''
+  try {
+    how.data = await explainTodo(todo.id)
+  } catch (e) {
+    how.error = e.response?.data?.error?.message ?? '설명을 불러오지 못했습니다. 잠시 후 다시 해 주세요.'
+  } finally {
+    how.loading = false
   }
 }
 
@@ -125,6 +147,41 @@ onMounted(load)
                 <span v-else :title="s.title">{{ s.label }}</span>{{ i < sourceLabels(t.sources).length - 1 ? ' · ' : '' }}
               </template>
             </p>
+            <button type="button" class="link how-toggle" :aria-expanded="!!t.how?.open" @click="toggleHow(t)">
+              {{ t.how?.open ? '설명 접기' : '어떻게 하나요?' }}
+            </button>
+            <div v-if="t.how?.open" class="how">
+              <LoadingSpinner v-if="t.how.loading" size="sm" label="재배 자료에서 방법을 찾는 중… (10초쯤 걸려요)" />
+              <p v-else-if="t.how.error" class="hint" role="alert">{{ t.how.error }}</p>
+              <template v-else-if="t.how.data">
+                <p v-if="!t.how.data.explanation" class="hint">{{ t.how.data.message }}</p>
+                <template v-else>
+                  <p class="how-text">
+                    <template v-for="(p, j) in splitCitations(t.how.data.explanation)" :key="j">
+                      <sup v-if="p.type === 'cite'" class="cite">{{ p.n }}</sup>
+                      <template v-else>{{ p.value }}</template>
+                    </template>
+                  </p>
+                  <dl v-if="t.how.data.terms.length" class="terms">
+                    <template v-for="term in t.how.data.terms" :key="term.term">
+                      <dt>{{ term.term }}</dt>
+                      <dd>
+                        {{ term.definition }}
+                        <span class="term-source">({{ term.source }})</span>
+                      </dd>
+                    </template>
+                  </dl>
+                  <ol class="how-sources">
+                    <li v-for="s in t.how.data.sources" :key="s.n">
+                      <span class="cite">{{ s.n }}</span>
+                      <a v-if="s.url" :href="s.url" target="_blank" rel="noopener noreferrer">{{ s.title }}</a>
+                      <span v-else>{{ s.title }}</span>
+                      <span class="term-source"> · {{ s.source_label }}</span>
+                    </li>
+                  </ol>
+                </template>
+              </template>
+            </div>
           </li>
         </ul>
 
@@ -227,10 +284,62 @@ onMounted(load)
   text-decoration: line-through;
 }
 .reason,
-.sources {
+.sources,
+.how-toggle,
+.how {
   margin: var(--space-1) 0 0 calc(1.15rem + var(--space-2));
 }
-.sources a {
+.how-toggle {
+  display: block;
+  font-size: var(--font-size-sm);
+}
+.how {
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-background-soft);
+}
+.how-text {
+  margin: 0;
+  white-space: pre-line;
+}
+.cite {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 3px;
+  margin: 0 1px;
+  border-radius: var(--radius-sm);
+  background: var(--color-background-mute);
+  color: var(--color-primary);
+  font-size: 0.75em;
+  font-weight: 700;
+  text-align: center;
+}
+.terms {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-sm);
+}
+.terms dt {
+  font-weight: 700;
+  color: var(--color-heading);
+}
+.terms dd {
+  margin: 0 0 var(--space-2);
+}
+.term-source {
+  color: var(--color-text-muted);
+}
+.how-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--color-border);
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+.sources a,
+.how-sources a {
   color: var(--color-primary);
 }
 .done .reason {

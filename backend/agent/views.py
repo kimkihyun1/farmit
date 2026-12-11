@@ -1,6 +1,10 @@
-"""내 농사·오늘 할 일 API (docs/api.md 2.11, REQ-AGT-001~004). 남의 것은 404."""
+"""내 농사·오늘 할 일 API (docs/api.md 2.11, REQ-AGT-001~004, 006). 남의 것은 404."""
+import logging
 from decimal import Decimal
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -10,17 +14,24 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.responses import error, ok
+from chat.limits import over_limit, remaining_today, seconds_to_midnight
+from chat.models import ChatMessage, ChatSession
 from chat.prompts import DISCLAIMER
 from codes.models import Item
 from farming import schedule as sch
 from farming.views import NO_SCHEDULE, SOURCE
 from prices.views import _kst_iso, _today_kst
+from rag.llm import LlmError
+from rag.store import StoreUnavailable
 
 from . import brief
+from . import explain as ex
 from . import roadmap as rm
 from .models import DailyBrief, DailyTodo, MyFarm
 
+logger = logging.getLogger(__name__)
 MAX_FARMS = 5
+EXPLAIN_CACHE_SECONDS = 60 * 60 * 24
 STAGE_LABELS = dict(MyFarm.STAGES)
 
 
@@ -170,3 +181,55 @@ def todo_detail(request, todo_id):
         todo.done_at = timezone.now() if s.validated_data['done'] else None
         todo.save(update_fields=['done_at'])
     return ok(todo_data(todo))
+
+
+@api_view(['POST'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def todo_explain(request, todo_id):
+    """할 일 방법 설명 (REQ-AGT-006). 채팅 하루 한도에 들어가도록 채팅 기록으로 남긴다 (증상 진단과 같은 방식).
+    같은 할 일을 다시 누르면 저장해 둔 설명을 주고 한도를 쓰지 않는다. 실패하면 기록을 지워 한도를 돌려준다."""
+    user = request.user
+    todo = (DailyTodo.objects.select_related('brief__farm__item')
+            .filter(pk=todo_id, brief__farm__user=user).first())
+    if todo is None:
+        return error(404, 'NOT_FOUND', '없는 할 일입니다.')
+    key = f'agent:explain:{todo.id}'
+    hit = cache.get(key)
+    if hit:
+        return ok({**hit, 'cached': True}, {'remaining_today': remaining_today(user)})
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().filter(pk=user.pk).first()   # 동시 요청이 한도를 함께 넘지 않게
+        if over_limit(user):
+            wait = seconds_to_midnight()
+            res = error(429, 'CHAT_DAILY_LIMIT', f'오늘 질문 {settings.LLM_DAILY_LIMIT}회를 모두 썼습니다. 내일 다시 이용해 주세요.',
+                        {'retry_after_seconds': wait})
+            res['Retry-After'] = str(wait)
+            return res
+        shown = f'[할 일 설명] {todo.brief.farm.item.name}: {todo.title}'
+        session = ChatSession.objects.create(user=user, title=shown[:40])
+        ChatMessage.objects.create(session=session, role='user', content=shown)
+    try:
+        result, usage = ex.explain(todo)
+    except StoreUnavailable:
+        session.delete()
+        return error(503, 'SERVICE_UNAVAILABLE', '자료 검색을 잠시 쓸 수 없습니다.')
+    except LlmError as e:
+        session.delete()
+        if e.kind == 'timeout':
+            return error(504, 'UPSTREAM_TIMEOUT', '설명을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.')
+        logger.warning('explain llm error kind=%s', e.kind)
+        return error(502, 'UPSTREAM_ERROR', '설명을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.')
+    except Exception:       # 어떤 실패든 답 없는 기록이 남아 한도만 줄지 않게 한다
+        session.delete()
+        raise
+    if not usage:           # 자료가 없어 LLM을 부르지 않았다: 한도를 쓰지 않는다
+        session.delete()
+        return ok({**result, 'cached': False}, {'remaining_today': remaining_today(user)})
+    ChatMessage.objects.create(
+        session=session, role='assistant', content=result['explanation'] or result['message'], intent='재배',
+        sources=result['sources'], input_tokens=sum(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens for r in usage),
+        output_tokens=sum(r.output_tokens for r in usage), latency_ms=sum(r.latency_ms for r in usage))
+    if result['explanation']:
+        cache.set(key, result, EXPLAIN_CACHE_SECONDS)
+    return ok({**result, 'cached': False}, {'remaining_today': remaining_today(user)})
