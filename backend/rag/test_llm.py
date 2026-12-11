@@ -109,3 +109,60 @@ class GeminiTests(SimpleTestCase):
         self.assertNotIn('thinkingConfig', st.call_args.kwargs['json']['generationConfig'])  # Pro는 생각을 끌 수 없다
         self.assertEqual([v for k, v in out if k == 'delta'], ['1\n', '2'])
         self.assertEqual((out[-1][1].input_tokens, out[-1][1].output_tokens), (9, 2))
+
+
+def _msg(stop, *blocks):
+    from types import SimpleNamespace as NS
+    return NS(content=list(blocks), stop_reason=stop,
+              usage=NS(input_tokens=10, output_tokens=5, cache_read_input_tokens=0, cache_creation_input_tokens=0))
+
+
+def _use(i, name, **inp):
+    from types import SimpleNamespace as NS
+    return NS(type='tool_use', id=f'tu{i}', name=name, input=inp)
+
+
+def _text(t):
+    from types import SimpleNamespace as NS
+    return NS(type='text', text=t)
+
+
+class RunToolsTests(SimpleTestCase):
+    """도구 호출 반복 (K66). SDK 클라이언트를 가짜로 바꾼다."""
+    TOOLS = [{'name': 'a', 'description': 'd', 'input_schema': {'type': 'object', 'properties': {}}}]
+
+    def run_with(self, replies, execute, **kw):
+        client = mock.MagicMock()
+        client.messages.create.side_effect = replies
+        with mock.patch('rag.llm.get_client', return_value=client):
+            out = llm.run_tools('s', [{'role': 'user', 'content': 'q'}], self.TOOLS, execute,
+                                model='claude-haiku-5-5', **kw)
+        return out, client.messages.create.call_args_list
+
+    def test_runs_tools_and_sends_all_results_in_one_message(self):
+        def execute(name, inp):
+            if name == 'b':
+                raise ValueError('boom')
+            return '결과A'
+        (results, calls), sent = self.run_with(
+            [_msg('tool_use', _use(1, 'a', x=1), _use(2, 'b')), _msg('end_turn', _text('답'))], execute)
+        self.assertEqual((results[-1].text, len(results)), ('답', 2))
+        self.assertEqual(calls, [('a', {'x': 1}), ('b', {})])
+        second = sent[1].kwargs['messages']
+        self.assertEqual(second[1]['role'], 'assistant')
+        self.assertEqual(second[2]['content'], [
+            {'type': 'tool_result', 'tool_use_id': 'tu1', 'content': '결과A', 'is_error': False},
+            {'type': 'tool_result', 'tool_use_id': 'tu2', 'content': '이 도구는 지금 쓸 수 없습니다.', 'is_error': True}])
+        self.assertNotIn('tool_choice', sent[1].kwargs)
+
+    def test_blocks_tools_after_max_rounds(self):
+        (results, calls), sent = self.run_with(
+            [_msg('tool_use', _use(1, 'a')), _msg('tool_use', _use(2, 'a')), _msg('end_turn', _text('끝'))],
+            lambda n, i: 'r', max_rounds=2)
+        self.assertEqual((len(results), len(calls), results[-1].text), (3, 2, '끝'))
+        self.assertEqual(sent[2].kwargs['tool_choice'], {'type': 'none'})
+
+    def test_other_providers_are_rejected(self):
+        with self.assertRaises(llm.LlmError) as cm:
+            llm.run_tools('s', [], self.TOOLS, lambda n, i: '', model='gpt-4.1-mini')
+        self.assertEqual(cm.exception.kind, 'bad_request')

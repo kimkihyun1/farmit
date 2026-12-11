@@ -26,6 +26,7 @@ erDiagram
   auth_user ||--o{ alert : ""
   auth_user ||--o{ chat_session : ""
   auth_user ||--o{ price_alert : ""
+  auth_user ||--o{ my_farm : ""
 
   item ||--o{ user_interest_item : ""
   market ||--o{ user_interest_market : ""
@@ -38,6 +39,9 @@ erDiagram
   item ||--o{ item_producing_area : ""
   item ||--o{ past_case : ""
   item ||--o{ import_monthly : ""
+  item ||--o{ my_farm : ""
+  my_farm ||--o{ daily_brief : ""
+  daily_brief ||--o{ daily_todo : ""
 
   market ||--o{ settle_price : ""
   market ||--o{ auction_trade : ""
@@ -68,6 +72,7 @@ erDiagram
 | 특수 상황 | `import_monthly`, `pest_survey`, `past_case` | 3주차 |
 | 채팅 | `chat_session`, `chat_message` | 4주차 |
 | 재배 | `farm_schedule` | 4주차 (구현됨, `farming` 앱) |
+| 내 농사 도우미 | `my_farm`, `daily_brief`, `daily_todo` | 12월 2~3주 (`agent` 앱, 2026-12-11 추가) |
 | 선택 | `price_alert` | 12월 1주 |
 
 ---
@@ -305,7 +310,7 @@ erDiagram
 | user_id | int | PK, FK | 회원 |
 | market_id | varchar(6) | PK, FK | 시장 |
 
-회원 탈퇴 시 `user_profile`, `user_interest_item`, `user_interest_market`, `sale_record`, `alert`, `chat_session`을 모두 삭제한다 (REQ-USR-004). Django의 `on_delete=CASCADE`로 구현하므로 DB의 FK 제약(`DELETE_RULE`)은 `NO ACTION`이다. 탈퇴 처리는 반드시 Django ORM(`user.delete()`)으로 한다. SQL로 `auth_user`를 직접 지우지 않는다.
+회원 탈퇴 시 `user_profile`, `user_interest_item`, `user_interest_market`, `sale_record`, `alert`, `chat_session`, `my_farm`을 모두 삭제한다 (REQ-USR-004). Django의 `on_delete=CASCADE`로 구현하므로 DB의 FK 제약(`DELETE_RULE`)은 `NO ACTION`이다. 탈퇴 처리는 반드시 Django ORM(`user.delete()`)으로 한다. SQL로 `auth_user`를 직접 지우지 않는다.
 
 ### 2.3 가격
 
@@ -402,8 +407,8 @@ erDiagram
 **삭제 규칙 (`on_delete`).** DB의 FK 제약이 아니라 Django가 처리한다 (2.2절 마지막 문단 참고).
 | 규칙 | 해당 | 의미 |
 |---|---|---|
-| `PROTECT` | `settle_price`·`auction_trade`의 `market`, `item`, `crop_production.item`, `sale_record`의 `market`, `item`, `forecast`의 `market`, `item`, `item_producing_area.station` | 가격 이력이 있는 시장·품목, 주산지가 쓰는 관측소는 지울 수 없다 |
-| `CASCADE` | `user_interest_item`(`user`, `item`), `user_interest_market`(`user`, `market`), `user_profile.user`, `sale_record.user`, `chat_session.user`, `chat_message.session`, `market_closure.market`, `market_route.market`, `item_producing_area.item`, `weather_daily.station` | 부모를 지우면 함께 지운다 |
+| `PROTECT` | `settle_price`·`auction_trade`의 `market`, `item`, `crop_production.item`, `sale_record`의 `market`, `item`, `my_farm.item`, `forecast`의 `market`, `item`, `item_producing_area.station` | 가격 이력이 있는 시장·품목, 주산지가 쓰는 관측소는 지울 수 없다 |
+| `CASCADE` | `user_interest_item`(`user`, `item`), `user_interest_market`(`user`, `market`), `user_profile.user`, `sale_record.user`, `my_farm.user`, `daily_brief.farm`, `daily_todo.brief`, `chat_session.user`, `chat_message.session`, `market_closure.market`, `market_route.market`, `item_producing_area.item`, `weather_daily.station` | 부모를 지우면 함께 지운다 |
 
 **기본값.** `default`는 Django가 값을 채울 때만 적용되고 DB에는 기본값이 없다. SQL로 직접 INSERT하는 수집기는 값을 직접 넣어야 한다. DB에도 기본값을 심을지(`db_default`)는 수집기를 만들 때 정한다.
 | 테이블 | 컬럼 | 기본값 |
@@ -444,6 +449,9 @@ erDiagram
 | `chat_message` | session_id, role(user·assistant), content, intent(판매·시세·병해충·날씨재해·재배·범위밖, 사용자 메시지는 NULL), sources(JSON, 인용된 근거만), input_tokens, output_tokens(그 답변의 LLM 호출 합계), latency_ms(NULL 허용), created_at | 하루 질문 수(role=user, 한국 시간 오늘) 제한과 비용·응답 시간 측정에 사용. 인덱스 `idx_chat_message_session`(session_id, created_at). session CASCADE. **구현됨** (`chat` 앱) | REQ-CHT-001~008, REQ-NFR-002, 008 |
 | `farm_schedule` | item_id, task_name, stage(농사로 시기정보 구분, 예: 생육과정(주요농작업)), start_month, start_period(상·중·하), end_month, end_period | 농사로 농작업일정(farmWorkingPlanNew). 품목마다 **대표 일정 하나**(이름이 같음 > 보통 > 노지 > 촉성 > 반촉성)의 시기정보. 끝 월이 시작 월보다 작으면 해를 넘는다. 인덱스 `ix_farm_schedule_item`(item_id, start_month). item CASCADE. 품목 이름은 `rag/crop_names.json`으로 농사로 작물 이름에 맞춘다(item의 `nongsaro_code`는 쓰지 않음). `manage.py collect_farm_schedule`가 품목별로 행을 통째로 바꾼다. **구현됨** (`farming` 앱, 개발 DB 77개 품목·1,985행) | REQ-RAG-002, 003, 005, REQ-COL-006 |
 | `weekly_farm_info` | content_no(농사로 글 번호 `cntntsNo`), title(예: 주간농사정보 제 47호 (2026.11.23~11.29.)), week_start, week_end(제목의 기간, 한국 날짜. 못 읽으면 NULL), registered_on(농사로 등록일), pdf_url(PDF 원문 주소), summary(JSON: PDF '요약' 쪽을 분야별로 자른 `[{"section": "과수", "items": ["(과원 정비) ..."]}]`, 못 읽으면 `[]`), collected_at(UTC) | 호 하나 = 1행. UK(content_no) `uk_weekly_farm_info`. 농사로 주간농사정보(weekFarmInfo)는 본문 없이 첨부(hwpx·pdf)만 줘서, PDF의 요약 쪽만 pypdf로 읽는다. 분야는 농업정보·벼·밭작물·채소·과수·화훼·특작·축산·양봉 순서로 고정. 품목별로 나뉘지 않는다. 작성자 실명(`writerNm`)과 본문(담당자 이름·전화가 있다)은 저장하지 않는다. `manage.py collect_weekly_farm_info`가 최근 호를 UPSERT (키는 `NONGSARO_WEEKFARM_KEY`). compose의 `weekly-farm-collector`가 하루 한 번 실행한다(실패하면 1시간 뒤 재시도). (`farming` 앱) | REQ-RAG-008, REQ-COL-006 |
+| `my_farm` | user_id, item_id, stage(`PREPARE` 준비 중: 아직 심지 않음 · `GROWING` 재배 중 · `SELLING` 판매 중: 수확했거나 저장해 두고 팔 것이 있음), expected_volume_kg(예상 수확량 또는 팔 물량 kg, decimal 12,1, NULL 허용), created_at, updated_at(UTC) | 내 농사 1건 = 회원이 실제로 키우는 품목 하나. UK(user_id, item_id) `uk_my_farm`. 회원당 최대 5개(API가 막는다). 관심 품목(`user_interest_item`)은 가격을 보려는 품목이라 따로 둔다. stage 기본값 `GROWING`. user CASCADE, item PROTECT. **구현됨** (`agent` 앱) | REQ-AGT-001, 002 |
+| `daily_brief` | farm_id, brief_date(한국 날짜), status(`OK` 에이전트가 만듦 · `FALLBACK` LLM 실패로 도구 결과만으로 만듦), summary(한 줄 요약. 새로 할 일이 없으면 그 안내 문장, varchar 300), trigger(`DAILY` 아침 배치(`brief-maker` 서비스, 새 가격 예측이 나와 다시 만든 것 포함) · `WARNING` 특보로 다시 만듦 · `MANUAL` 회원이 홈에서 처음 만듦), model, input_tokens, output_tokens, tool_calls(도구를 부른 횟수), created_at, updated_at(UTC) | 내 농사 1건의 하루치 "오늘 할 일" 묶음. UK(farm_id, brief_date) `uk_daily_brief`: 같은 날 다시 만들면 이 행을 고쳐 쓴다(멱등). 토큰·도구 호출 수는 비용 집계용(REQ-NFR-008). farm CASCADE | REQ-AGT-003, 005 |
+| `daily_todo` | brief_id, position(보여 줄 순서, 1부터), title(할 일, varchar 100), reason(이유, varchar 500), sources(JSON 목록: `{title, source_label, url, source_type}`. 이 할 일이 나온 근거), done_at(체크한 시각 UTC. NULL = 안 끝냄), created_at(UTC) | 할 일 1건. 하루 최대 5건. 근거가 없는 할 일은 저장하지 않는다. 특보로 다시 만들 때 체크한 행(done_at 있음)은 그대로 두고 나머지만 바꾼다. brief CASCADE | REQ-AGT-003, 004 |
 | `price_alert` (선택) | user_id, item_id, market_id, target_price, is_active, notified_at | | REQ-ALT-007 |
 
 ---

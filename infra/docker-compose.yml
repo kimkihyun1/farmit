@@ -345,6 +345,24 @@ services:
       backend:
         condition: service_started   # 테이블은 backend가 시작할 때 migrate로 만든다
 
+  # 내 농사 도우미: 내 농사마다 오늘 할 일을 만든다 (REQ-AGT-003, K66)
+  # 10분마다 깨어나 "필요한 것만" 만든다 (agent/brief.py needs_refresh). 한국 07:30 전에는 아무것도 하지 않는다:
+  #   가격 수집(collect_daily)이 한국 07:00에 돌아서, 그 뒤에 만들어야 어제 가격이 들어간다
+  #   월요일 08:00 주간 예측이 새로 나오면 판매 중인 내 농사만 다시 만든다 (시각이 아니라 forecast.created_at으로 판단)
+  # Airflow에는 backend 코드(Django)가 없어 weekly-farm-collector처럼 backend 이미지를 그대로 쓴다. 기록은 collect_log(source=brief)
+  brief-maker:
+    image: farmit-backend
+    env_file: ../.env              # GMS_KEY 또는 ANTHROPIC_API_KEY, DATA_GO_KR_KEY, MYSQL_*
+    command: sh -c "while true; do python manage.py make_briefs --after 07:30; sleep 600; done"
+    volumes:
+      - ../backend:/app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      backend:
+        condition: service_started   # 테이블은 backend가 시작할 때 migrate로 만든다
+
 volumes:
   mysql-data:
   frontend-node-modules:
