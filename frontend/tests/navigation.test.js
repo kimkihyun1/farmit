@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SECTIONS, isPage, sectionOf, visibleSections } from '@/constants/navigation'
 
 // router/index.js의 회원 전용 화면 (requiresAuth)
-const MEMBER_ONLY = new Set(['recommend', 'sales', 'diagnose', 'chat', 'alerts'])
+const MEMBER_ONLY = new Set(['recommend', 'sales', 'myfarm', 'diagnose', 'chat', 'alerts'])
 const isMemberOnly = (name) => MEMBER_ONLY.has(name)
 
 describe('공통 메뉴 (docs/screens.md 1절)', () => {
@@ -10,7 +10,7 @@ describe('공통 메뉴 (docs/screens.md 1절)', () => {
     const s = visibleSections(true, isMemberOnly)
     expect(s.map((x) => x.label)).toEqual(['오늘', '시세', '판매', '농사', '도움'])
     expect(s.find((x) => x.key === 'today').pages.map((p) => p.name)).toEqual(['dashboard', 'alerts'])
-    expect(s.find((x) => x.key === 'farm').pages.map((p) => p.name)).toEqual(['farming', 'diagnose'])
+    expect(s.find((x) => x.key === 'farm').pages.map((p) => p.name)).toEqual(['myfarm', 'farming', 'diagnose'])
   })
 
   it('비회원에게는 회원 전용 화면을 숨기고, 다 숨겨진 묶음은 뺀다 (REQ-USR-002)', () => {

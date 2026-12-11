@@ -1,0 +1,59 @@
+import http from './http'
+
+// 내 농사 API (docs/api.md 2.11, 회원 전용). 내 농사 = 회원이 실제로 키우는 품목 하나 (REQ-AGT-001).
+// 내 농사 모양: { id, item_id, item_name, is_forecast, stage, stage_label, expected_volume_kg, created_at }
+
+/** 내 농사 목록 GET /api/farms (등록한 순서, 최대 5개) */
+export async function fetchFarms() {
+  const res = await http.get('/farms')
+  return res.data.data
+}
+
+/** 내 농사 등록 POST /api/farms. body: { item_id, stage, expected_volume_kg }. 이미 등록한 품목이면 409 CONFLICT */
+export async function createFarm(body) {
+  const res = await http.post('/farms', body)
+  return res.data.data
+}
+
+/** 내 농사 수정 PATCH /api/farms/{id}. 단계와 예상 수확량만 바뀐다 */
+export async function updateFarm(id, body) {
+  const res = await http.patch(`/farms/${id}`, body)
+  return res.data.data
+}
+
+/** 내 농사 삭제 DELETE /api/farms/{id} */
+export async function deleteFarm(id) {
+  await http.delete(`/farms/${id}`)
+}
+
+/**
+ * 전체 일정 GET /api/farms/{id}/roadmap (REQ-AGT-002).
+ * 반환: { data: { farm, available, now: [{ task, kind, period }], upcoming: [{ task, kind, period, slots_ahead }] },
+ *        meta: { today, source, license, message? } }
+ */
+export async function fetchRoadmap(id) {
+  const res = await http.get(`/farms/${id}/roadmap`)
+  return res.data
+}
+
+/**
+ * 오늘 할 일 GET /api/briefs/today (REQ-AGT-003). 저장된 것만 읽는다.
+ * 반환: { data: [{ farm, brief: { date, status, summary, created_at, todos: [{ id, title, reason, sources, done, done_at }] } | null }],
+ *        meta: { today, disclaimer } }
+ */
+export async function fetchTodayBriefs() {
+  const res = await http.get('/briefs/today')
+  return res.data
+}
+
+/** 오늘 할 일 만들기 POST /api/farms/{id}/brief. 오늘 것이 없을 때만 새로 만든다 (수 초 걸린다) */
+export async function createBrief(farmId) {
+  const res = await http.post(`/farms/${farmId}/brief`, null, { timeout: 60000 })
+  return res.data.data
+}
+
+/** 할 일 체크·체크 취소 PATCH /api/todos/{id} (REQ-AGT-004) */
+export async function setTodoDone(id, done) {
+  const res = await http.patch(`/todos/${id}`, { done })
+  return res.data.data
+}

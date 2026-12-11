@@ -1043,6 +1043,86 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 
 **오류**: `401 NOT_AUTHENTICATED`, `404 NOT_FOUND`(내 위치의 좌표를 찾지 못함), `503 DATA_NOT_READY`(기상청 조회 실패·키 없음. 화면은 날씨만 감춘다)
 
+### 2.11 내 농사 (회원 전용)
+
+모두 로그인 필요(`401 NOT_AUTHENTICATED`), 쓰기는 CSRF 필요. **남의 내 농사는 `404 NOT_FOUND`**.
+| 화면 | REQ |
+|---|---|
+| 내 농사 | REQ-AGT-001, 002 |
+| 홈 (오늘 할 일) | REQ-AGT-003, 004 |
+
+내 농사 모양(목록·생성·수정 응답 공통):
+```json
+{ "id": 2, "item_id": 10, "item_name": "사과", "is_forecast": true,
+  "stage": "SELLING", "stage_label": "판매 중", "expected_volume_kg": 500.0,
+  "created_at": "2026-12-11T10:00:00+09:00" }
+```
+- `stage`: `PREPARE`(준비 중: 아직 심지 않음) · `GROWING`(재배 중) · `SELLING`(판매 중: 수확했거나 저장해 두고 팔 것이 있음). 회원이 직접 고른다.
+- `expected_volume_kg`: 예상 수확량 또는 팔 물량(kg). 모르면 `null`.
+- `is_forecast`: 가격 예측 품목인지 (`item.is_forecast`). 화면이 판매 추천 바로가기를 보여 줄지 정할 때 쓴다.
+
+#### `GET /api/farms` — 내 농사 목록
+등록한 순서. 페이지 없음(최대 5개). **200** `data` = 내 농사 모양의 목록.
+
+#### `POST /api/farms` — 내 농사 등록
+| 본문 | 필수 | 설명 |
+|---|---|---|
+| `item_id` | O | 품목 (`/api/items`) |
+| `stage` | X | 기본 `GROWING` |
+| `expected_volume_kg` | X | 0.1 이상, 소수 첫째 자리까지. 생략하거나 `null`이면 모름 |
+
+**201** `data` = 내 농사 모양. **오류**: `400 VALIDATION_ERROR`(`details`에 필드별. 없는 품목, 이미 5개 등록), `409 CONFLICT`(이미 등록한 품목)
+
+#### `PATCH /api/farms/{id}` — 수정
+`stage`, `expected_volume_kg`만 바꿀 수 있다(품목을 바꾸려면 지우고 다시 등록). **200** `data` = 내 농사 모양. **오류**: `400`, `404`
+
+#### `DELETE /api/farms/{id}` — 삭제
+**204**. **오류**: `404`
+
+#### `GET /api/farms/{id}/roadmap` — 전체 일정 보기 (REQ-AGT-002)
+내 농사 품목의 농작업일정(2.8절과 같은 자료)을 오늘 기준으로 늘어놓는다. LLM 없음. **200**
+```json
+{ "data": { "farm": { "id": 2, "item_id": 10, "item_name": "사과", "...": "내 농사 모양" }, "available": true,
+    "now": [ {"task": "자발휴면", "kind": "생육 단계", "period": "11월 중순~12월 하순"} ],
+    "upcoming": [ {"task": "정지, 전정", "kind": "농작업", "period": "1월 하순~2월 하순", "slots_ahead": 4} ] },
+  "meta": { "today": "2026-12-11", "source": "농촌진흥청 농사로 농작업일정", "license": "이용허락범위 제한 없음" } }
+```
+- `now`: 오늘이 기간 안에 있는 행 전부(농작업·생육 단계·주의 시기). 농작업이 먼저 온다.
+- `upcoming`: 앞으로 1년 안에 시작하는 **농작업**, 가까운 순. `slots_ahead`는 시작까지 남은 칸 수(1칸 = 상·중·하순 하나, 약 10일).
+- 일정이 없는 품목은 `available: false`, `now`·`upcoming`은 `[]`, `meta.message`에 안내 문장.
+
+**오류**: `404 NOT_FOUND`
+
+#### `GET /api/briefs/today` — 오늘 할 일 (REQ-AGT-003)
+내 농사마다 오늘(한국 날짜)의 할 일 묶음. 등록한 순서. LLM을 부르지 않고 저장된 것만 읽는다. **200**
+```json
+{ "data": [
+    { "farm": { "id": 2, "item_id": 10, "item_name": "사과", "...": "내 농사 모양" },
+      "brief": { "date": "2026-12-14", "status": "OK", "summary": "한파에 대비하고 저장 사과 출하 시기를 살펴보세요.",
+        "created_at": "2026-12-14T05:00:12+09:00",
+        "todos": [
+          { "id": 31, "title": "나무 밑동을 짚이나 보온재로 싸 주세요", "reason": "내일 최저 기온이 -8도로 예보됐습니다.",
+            "sources": [ {"title": "경상북도 안동시 날씨와 3일 예보", "source_label": "기상청 초단기실황·단기예보", "url": "", "source_type": "weather"} ],
+            "done": false, "done_at": null } ] } } ],
+  "meta": { "today": "2026-12-14", "disclaimer": "…참고 정보입니다…" } }
+```
+- `brief`: 아직 만들어지지 않았으면 `null` (아침 배치 전, 오늘 등록한 내 농사). 이때 화면은 아래 `POST`로 한 번 만든다.
+- `status`: `OK`(에이전트가 만듦) · `FALLBACK`(LLM 호출이 실패해 도구 결과만으로 만든 기본 할 일).
+- `todos`: 최대 5개, 보여 줄 순서대로. 새로 할 일이 없으면 `[]`이고 `summary`에 안내 문장이 온다.
+- `sources`: 이 할 일이 나온 근거. `source_type`은 `farm_schedule`·`weekly_farm_info`·`weather`·`alert`·`price_fact`·`recommendation`. 근거가 없는 할 일은 없다.
+- 약제 사용량은 채팅과 같이 `[사용량: 등록 기준 확인]`으로 바뀌어 온다 (REQ-CHT-005).
+
+#### `POST /api/farms/{id}/brief` — 오늘 할 일 만들기
+오늘 것이 없을 때만 에이전트를 돌려 만든다(수 초 걸린다). 이미 있으면 다시 만들지 않고 그대로 돌려준다 (비용 보호: 내 농사 하나에 하루 한 번).
+**201**(새로 만듦) 또는 **200**(이미 있음) `data` = 위 `brief` 모양. **오류**: `404 NOT_FOUND`
+
+#### `PATCH /api/todos/{id}` — 할 일 체크 (REQ-AGT-004)
+| 본문 | 필수 | 설명 |
+|---|---|---|
+| `done` | O | `true` 끝냄 · `false` 체크 취소 |
+
+**200** `data` = 할 일 한 건(`todos`의 원소 모양). 남의 할 일은 `404`. **오류**: `400 VALIDATION_ERROR`, `404 NOT_FOUND`
+
 ---
 
 ## 3. 2주차 이후 API (주소 목록)

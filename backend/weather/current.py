@@ -43,11 +43,11 @@ def to_grid(lat, lng):
     return int(ra * math.sin(theta) + xo + 0.5), int(ro - ra * math.cos(theta) + yo + 0.5)
 
 
-def _call(service, base, nx, ny):
+def _call(service, base, nx, ny, rows=100):
     """행 목록. 실패하면 None. 키는 주소에만 붙이고 로그에는 예외 종류만 남긴다."""
     key = settings.DATA_GO_KR_KEY
     key = key if '%' in key else urllib.parse.quote(key, safe='')  # Decoding 키면 인코딩 (collectors/common/datagokr.py와 같음)
-    query = urllib.parse.urlencode({'dataType': 'JSON', 'numOfRows': 100, 'pageNo': 1, 'nx': nx, 'ny': ny,
+    query = urllib.parse.urlencode({'dataType': 'JSON', 'numOfRows': rows, 'pageNo': 1, 'nx': nx, 'ny': ny,
                                     'base_date': base.strftime('%Y%m%d'), 'base_time': base.strftime('%H%M')})
     try:
         res = httpx.get(f'{BASE_URL}{service}?serviceKey={key}&{query}', timeout=TIMEOUT_SECONDS)
@@ -98,4 +98,60 @@ def current_weather(lat, lng, now=None):
         return hit or None  # False = 방금 실패한 격자
     data = _fetch(nx, ny, now or datetime.now(KST))
     cache.set(key, data or False, CACHE_SECONDS if data else FAIL_CACHE_SECONDS)
+    return data
+
+
+# ── 단기예보 (내 농사 도우미의 날씨 도구, REQ-AGT-003) ─────────────────
+FORECAST_BASE_HOURS = (2, 5, 8, 11, 14, 17, 20, 23)   # 단기예보 발표 시각. 10분쯤 뒤 올라온다
+FORECAST_CACHE_SECONDS = 3600
+FORECAST_DAYS = 3                                      # 오늘 포함
+FORECAST_PRECIP = {'1': '비', '2': '비/눈', '3': '눈', '4': '소나기'}   # 단기예보의 PTY
+
+
+def forecast_base(now):
+    """now(KST) 기준으로 이미 올라온 가장 최근 발표 시각."""
+    t = now - timedelta(minutes=15)
+    hours = [h for h in FORECAST_BASE_HOURS if h <= t.hour]
+    if hours:
+        return t.replace(hour=hours[-1], minute=0, second=0, microsecond=0)
+    return (t - timedelta(days=1)).replace(hour=23, minute=0, second=0, microsecond=0)
+
+
+def summarize_forecast(rows, today):
+    """단기예보 행 → 날짜별 [{date, min_c, max_c, pop_pct, precip}] (오늘부터 FORECAST_DAYS일).
+    기온은 그 날짜에 들어 있는 시간별 기온(TMP)의 최저·최고다. 오늘은 남은 시간만 들어 있다."""
+    days = {}
+    for r in rows:
+        d = days.setdefault(r['fcstDate'], {'temps': [], 'pops': [], 'precip': []})
+        value = r['fcstValue']
+        if r['category'] == 'TMP' and _number(value) is not None:
+            d['temps'].append(_number(value))
+        elif r['category'] == 'POP' and _number(value) is not None:
+            d['pops'].append(_number(value))
+        elif r['category'] == 'PTY' and FORECAST_PRECIP.get(str(value)):
+            d['precip'].append(FORECAST_PRECIP[str(value)])
+    out = []
+    for i in range(FORECAST_DAYS):
+        day = today + timedelta(days=i)
+        d = days.get(day.strftime('%Y%m%d'))
+        if d and d['temps']:
+            out.append({'date': day.isoformat(), 'min_c': min(d['temps']), 'max_c': max(d['temps']),
+                        'pop_pct': max(d['pops']) if d['pops'] else None,
+                        'precip': list(dict.fromkeys(d['precip']))})
+    return out
+
+
+def daily_forecast(lat, lng, now=None):
+    """오늘부터 3일의 날짜별 예보 목록 또는 None(키 없음·조회 실패). 같은 격자는 1시간 캐시, DB에 저장하지 않는다."""
+    if not settings.DATA_GO_KR_KEY:
+        return None
+    nx, ny = to_grid(lat, lng)
+    key = f'weather:forecast:{nx}:{ny}'
+    hit = cache.get(key)
+    if hit is not None:
+        return hit or None
+    now = now or datetime.now(KST)
+    rows = _call('getVilageFcst', forecast_base(now), nx, ny, rows=1000)
+    data = summarize_forecast(rows, now.date()) if rows else None
+    cache.set(key, data or False, FORECAST_CACHE_SECONDS if data else FAIL_CACHE_SECONDS)
     return data
