@@ -62,6 +62,21 @@ class ToolsTest(TestCase):
         with self.assertRaises(KeyError):
             tools.run('nope', self.farm, TODAY)
 
+    def test_작업_이름으로_전체_일정에서_찾는다(self):
+        """12월에는 가까운 작업 3건에 들지 않는 5월 작업도 이름으로 찾는다 (가까운 3건 제한은 그대로)"""
+        for task, sm, em in (('전정', 12, 2), ('거름주기', 1, 1), ('가지 유인', 2, 2), ('꽃가루 준비', 3, 3),
+                             ('꽃솎기, 열매솎기', 5, 5)):
+            FarmSchedule.objects.create(item=self.apple, task_name=task, stage='생육과정(주요농작업)',
+                                        start_month=sm, start_period='상', end_month=em, end_period='하')
+        [near] = tools.farm_schedule(self.farm, TODAY)
+        self.assertNotIn('열매솎기', near['text'])
+        [e] = tools.task_schedule(self.farm, TODAY, '열매 솎기')
+        self.assertEqual(set(e), KEYS)
+        self.assertEqual(e['source_type'], 'farm_schedule')
+        self.assertIn('- 꽃솎기, 열매솎기: 5월 상순~5월 하순', e['text'])
+        self.assertNotIn('거름주기', e['text'])
+        self.assertEqual(tools.task_schedule(MyFarm(user=self.user, item=self.pear), TODAY, '전정'), [])
+
     def test_농작업일정은_지금과_앞으로를_적는다(self):
         for task, sm, em in (('전정', 12, 2), ('수확', 9, 10)):
             FarmSchedule.objects.create(item=self.apple, task_name=task, stage='생육과정(주요농작업)',

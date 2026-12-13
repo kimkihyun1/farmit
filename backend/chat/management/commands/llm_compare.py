@@ -38,7 +38,7 @@ QUESTIONS = [
 
 def run_one(question, item, today):
     """질문 1건 → {intent, answer, sources, ms, in, out, error}. 시간은 사람이 기다리는 전체 시간(검색 포함)"""
-    cache.delete(service.answer_cache_key(service.crop_util.crop_name(item.name), question))
+    cache.delete(service.answer_cache_key(today, service.crop_util.crop_name(item.name), '(없음)', question))   # 회원 없이 부른다 = 내 농사 없음
     started = time.monotonic()
     row = {'intent': None, 'answer': '', 'sources': 0, 'in': 0, 'out': 0, 'error': ''}
     try:

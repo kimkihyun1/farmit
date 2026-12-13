@@ -48,6 +48,13 @@ describe('applyChatEvent', () => {
     applyChatEvent(r, 'error', { code: 'UPSTREAM_ERROR', message: '답변을 만들지 못했습니다.' })
     expect(r).toMatchObject({ state: 'error', status: '', error: '답변을 만들지 못했습니다.' })
   })
+
+  it('글을 그리다가 오류가 나면 그리던 글을 지운다 (끝까지 확인되지 않은 답이 화면에 남지 않게)', () => {
+    const r = newReply()
+    applyChatEvent(r, 'delta', { text: '쓰다 만 답[근거 1]' })
+    applyChatEvent(r, 'error', { code: 'UPSTREAM_ERROR', message: '답변을 만들지 못했습니다.' })
+    expect(r).toMatchObject({ state: 'error', content: '', sources: [] })
+  })
 })
 
 describe('splitCitations', () => {

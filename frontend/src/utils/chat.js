@@ -60,7 +60,8 @@ export function applyChatEvent(reply, name, data) {
 }
 
 export function failReply(reply, message) {
-  Object.assign(reply, { state: 'error', status: '', error: message || '답변을 만들지 못했습니다.' })
+  // 그리던 글은 지운다: 끝까지 오지 않은 답은 서버가 확인·저장하지 않은 글이다
+  Object.assign(reply, { state: 'error', status: '', content: '', sources: [], error: message || '답변을 만들지 못했습니다.' })
 }
 
 // ── 올린 사진 보관 (REQ-CHT-010) ─────────────────

@@ -349,14 +349,18 @@ class SalesFlowTests(ChatBase):
             ev = sse(self.ask('사과 100kg 어디서 팔까', item_id=self.apple.item_id))
         self.assertEqual(dict(ev)['done']['answer'], P.NO_FORECAST_YET.format(crop='사과'))
 
-    def test_my_farm_volume_is_not_shown_to_agent(self):
-        """내 농사에 물량이 있어도 질문에 없으면 되물어야 하므로, 에이전트에 물량을 알려 주지 않는다"""
+    def test_my_farm_volume_is_looked_up_by_server_not_shown_to_agent(self):
+        """내 농사의 등록 물량은 서버가 직접 찾아 쓴다 (2026-12-13 정책 변경). 에이전트 입력에는 넣지 않는다"""
         from agent.models import MyFarm
         MyFarm.objects.create(user=self.user, item=self.apple, stage='SELLING', expected_volume_kg=777)
-        fake = self.use([sale(crop='사과')])
-        sse(self.ask('사과 어디서 팔까?'))
+        fake = self.use([sale(crop='사과')], '천안.[근거 1]\n')
+        with mock.patch('chat.views._recommend', return_value=FAKE_RECOMMEND) as rec:
+            done = dict(sse(self.ask('사과 어디서 팔까?')))['done']
         self.assertIn('- 사과: 판매 중', fake.content)
         self.assertNotIn('777', fake.content)
+        self.assertEqual(rec.call_args.args[2], 777)
+        self.assertIn('물량을 다시 묻거나 알려 달라고 하지 않는다', fake.results[0])
+        self.assertIn('내 농사에 등록한 물량 777kg 기준', done['answer'])
 
 
 class AgentTests(ChatBase):
@@ -416,7 +420,7 @@ class AgentTests(ChatBase):
                                  sources=[{'title': '날씨', 'source_label': '기상청', 'url': '', 'source_type': 'weather'}])
         DailyTodo.objects.create(brief=brief, position=2, title='전정을 시작하세요', reason='전정 시기입니다.', sources=[],
                                  done_at=timezone.now())
-        fake = self.use([('my_todos', {})], '내일 최저 -8도라서입니다.[근거 1]\n')
+        fake = self.use([('my_todos', {'include_done': True})], '내일 최저 -8도라서입니다.[근거 1]\n')
         done = dict(sse(self.ask('밑동 싸는 거 왜 오늘 해야 해?')))['done']
         self.assertEqual((done['intent'], done['intent_label']), ('내농사', '내 농사 상담'))
         self.assertEqual(done['sources'][0]['source_type'], 'daily_brief')
@@ -1098,3 +1102,286 @@ class PhotoProviderTests(TestCase):
                 llm.complete('s', messages, model='gpt-5')
         self.assertEqual(cm.exception.kind, 'bad_request')
         post.assert_not_called()
+
+
+class CodexReviewTests(ChatBase):
+    """2026-12-13 Codex 리뷰·실사용 지적 6건의 회귀 테스트 (K67)."""
+    WEATHER = AgentTests.WEATHER
+
+    def farm(self, user, item, stage='GROWING', volume=None):
+        from agent.models import MyFarm
+        return MyFarm.objects.create(user=user, item=item, stage=stage, expected_volume_kg=volume)
+
+    # ── 수정 1: 회원 사이에 개인화 답변 캐시를 나누지 않는다 ──
+    def test_cache_is_not_shared_between_members_with_different_farms(self):
+        """사과를 고른 두 회원(판매 중 / 재배 중)이 같은 질문을 해도 A의 답이 B에게 캐시로 가지 않는다"""
+        self.farm(self.user, self.apple, 'SELLING')
+        self.farm(self.other, self.apple, 'GROWING')
+        self.use([search('사과 저장', '재배')], '판매 중이시니 저장고 온도를 살피세요.[근거 1]\n')
+        sse(self.ask('사과 저장은 어떻게 해요?', item_id=self.apple.item_id))
+        self.client.force_login(self.other)
+        self.use([search('사과 저장', '재배')], '재배 중에는 수확 뒤 저장을 준비합니다.[근거 1]\n')
+        done = dict(sse(self.ask('사과 저장은 어떻게 해요?', item_id=self.apple.item_id)))['done']
+        self.assertFalse(done['cached'])
+        self.assertNotIn('판매 중이시니', done['answer'])
+        self.assertIn('재배 중에는', done['answer'])
+
+    def test_members_without_farms_still_share_general_answers(self):
+        self.use([search()], ANSWER)
+        sse(self.ask('사과 열매 반점', item_id=self.apple.item_id))
+        self.client.force_login(self.other)
+        self.assertTrue(dict(sse(self.ask('사과 열매 반점', item_id=self.apple.item_id)))['done']['cached'])
+
+    def test_answer_is_not_cached_when_a_personal_tool_was_tried(self):
+        """개인화 도구가 빈 결과를 돌려줬어도(받은 알림 없음) 시도했다면 저장하지 않는다"""
+        for _ in range(2):
+            self.use([search(), ('alerts', {})], ANSWER)
+            self.assertFalse(dict(sse(self.ask('사과 열매 반점', item_id=self.apple.item_id)))['done']['cached'])
+
+    def test_cache_is_not_reused_on_another_day_or_from_the_old_key(self):
+        import hashlib
+        from datetime import date
+        self.use([search()], ANSWER)
+        with mock.patch('chat.views._today_kst', return_value=date(2026, 12, 13)):
+            sse(self.ask('사과 열매 반점', item_id=self.apple.item_id))
+        with mock.patch('chat.views._today_kst', return_value=date(2026, 12, 14)):
+            self.assertFalse(dict(sse(self.ask('사과 열매 반점', item_id=self.apple.item_id)))['done']['cached'])
+        # 수정 전 키(작물|질문)로 저장된 답은 다시 쓰지 않는다
+        old = 'chat:answer:' + hashlib.sha256('사과|사과 꽃눈'.encode()).hexdigest()
+        cache.set(old, {'intent': '재배', 'answer': '옛 답', 'sources': [], 'guide_links': []}, 60)
+        done = dict(sse(self.ask('사과 꽃눈', item_id=self.apple.item_id)))['done']
+        self.assertFalse(done['cached'])
+        self.assertNotIn('옛 답', done['answer'])
+
+    # ── 수정 2: 유효한 인용이 없는 답은 버린다 ──
+    def test_answer_without_valid_citation_is_discarded_everywhere(self):
+        for text in ('사과 열매솎기는 4월 초에 하세요.[근거 99]\n', '사과 열매솎기는 4월 초에 하세요.\n'):
+            cache.clear()
+            self.search.return_value = EVIDENCE[:1]
+            self.use([search('사과 열매솎기', '재배')], text)
+            ev = sse(self.ask('사과 열매솎기 언제 해요?', item_id=self.apple.item_id))
+            done = dict(ev)['done']
+            self.assertTrue(done['answer'].startswith(P.NOT_FOUND), text)
+            self.assertEqual(done['sources'], [])
+            self.assertNotIn('4월 초', ''.join(d['text'] for e, d in ev if e == 'delta'))   # 화면
+            self.assertNotIn('4월 초', ChatMessage.objects.get(pk=done['message_id']).content)   # 저장된 대화
+            again = dict(sse(self.ask('사과 열매솎기 언제 해요?', item_id=self.apple.item_id)))['done']   # 캐시
+            self.assertFalse(again['cached'])
+            self.assertNotIn('4월 초', again['answer'])
+
+    def test_text_is_held_until_the_first_valid_citation(self):
+        """정상 답은 그대로 스트리밍한다: 인용이 나온 줄부터 앞에 모아 둔 줄과 함께 내보낸다"""
+        text = '열매에 반점이 생기는 병입니다.\n탄저병일 수 있습니다.[근거 1]\n비가 잦으면 늘어납니다.[근거 2]\n'
+        self.use([search()], text)
+        ev = sse(self.ask('사과 열매 반점', item_id=self.apple.item_id))
+        deltas = [d['text'] for e, d in ev if e == 'delta']
+        self.assertEqual(''.join(deltas), text)
+        self.assertGreater(len(deltas), 1)
+        self.assertIn('[근거 1]', deltas[0])
+
+    def test_uncited_text_gives_way_to_the_ask_notice(self):
+        """되물을 문구가 있는데 답에 인용이 없으면 정해진 되묻기 문구를 보낸다"""
+        self.use([('weather', {}), sale(crop='사과')], '날씨가 추워집니다.\n')
+        with mock.patch('agent.tools.weather', return_value=self.WEATHER):
+            done = dict(sse(self.ask('한파라는데 사과 언제 팔까?')))['done']
+        self.assertEqual(done['answer'], P.ASK_VOLUME.format(crop_eul='사과를'))
+
+    # ── 수정 3: 내 농사에 등록한 물량을 판매 상담에 쓴다 ──
+    def ask_sale(self, question, *calls, text='토요일 전에 천안에 파세요.[근거 1][근거 2]\n', **extra):
+        self.use([('weather', {}), *calls], text)
+        with mock.patch('chat.views._recommend', return_value=FAKE_RECOMMEND) as rec, \
+                mock.patch('agent.tools.weather', return_value=self.WEATHER):
+            return rec, dict(sse(self.ask(question, **extra)))['done']
+
+    def test_registered_volume_is_used_for_weather_and_sale_question(self):
+        self.farm(self.user, self.apple, 'SELLING', 500)
+        rec, done = self.ask_sale('내 사과 이번 주 날씨 보고 언제 어디에 파는 게 좋을까?', sale(crop='사과'))
+        self.assertEqual(rec.call_args.args[2], 500)
+        self.assertNotIn('얼마나 파실', done['answer'])
+        self.assertEqual((done['intent'], [s['source_type'] for s in done['sources']]), ('종합', ['weather', 'recommendation']))
+        self.assertIn('내 농사에 등록한 물량 500kg 기준', done['answer'])
+        self.assertEqual(done['recommendation']['volume_kg'], 500)
+
+    def test_volume_said_by_user_wins_over_registered_volume(self):
+        self.farm(self.user, self.apple, 'SELLING', 500)
+        for call in (sale(crop='사과', volume_kg=300), sale(crop='사과')):   # LLM이 물량을 빠뜨려도 질문의 값을 쓴다
+            rec, done = self.ask_sale('내 사과 300kg 이번 주 날씨 보고 언제 팔까?', call)
+            self.assertEqual(rec.call_args.args[2], 300)
+            self.assertNotIn('등록한 물량', done['answer'])
+
+    def test_asks_volume_when_neither_talk_nor_farm_has_it(self):
+        self.farm(self.user, self.apple, 'SELLING')          # 물량 없이 등록
+        self.farm(self.user, self.pear, 'SELLING', 700)      # 다른 품목의 물량
+        self.farm(self.other, self.apple, 'SELLING', 900)    # 다른 회원의 물량
+        self.use([sale(crop='사과')])
+        with mock.patch('chat.views._recommend', return_value=FAKE_RECOMMEND) as rec:
+            done = dict(sse(self.ask('내 사과 언제 어디에 팔까?')))['done']
+        rec.assert_not_called()
+        self.assertEqual(done['answer'], P.ASK_VOLUME.format(crop_eul='사과를'))
+
+    def test_volume_made_up_by_llm_is_not_trusted(self):
+        """사용자가 말한 적 없는 물량(LLM이 지어냈거나 상담 안내문의 예시 500kg)은 쓰지 않고 되묻는다"""
+        self.use([sale(crop='사과')])
+        first = dict(sse(self.ask('사과 어디서 팔까?')))['done']
+        self.assertIn('예: 500kg', first['answer'])
+        self.use([sale(crop='사과', volume_kg=500)], '천안.[근거 1]\n')
+        with mock.patch('chat.views._recommend', return_value=FAKE_RECOMMEND) as rec:
+            done = dict(sse(self.ask('다음 주에 팔고 싶어', session_id=first['session_id'])))['done']
+        rec.assert_not_called()
+        self.assertEqual(done['answer'], P.ASK_VOLUME.format(crop_eul='사과를'))
+
+    def test_volume_units_in_user_words(self):
+        for text, kg in (('500kg', 500), ('1,200 kg 정도', 1200), ('1.5톤', 1500), ('300킬로', 300), ('20상자', None)):
+            self.assertEqual(agent_tools.said_volumes(text), [kg] if kg else [], text)
+
+    def test_weather_evidence_says_where_the_forecast_ends(self):
+        fake = self.use([('weather', {})], '내일은 춥습니다.[근거 1]\n')
+        with mock.patch('agent.tools.weather', return_value=self.WEATHER):
+            sse(self.ask('이번 주 날씨 어때?'))
+        self.assertIn('그 뒤 날씨는 알 수 없다', fake.results[0])
+
+    # ── 수정 4: 특정 농작업의 시기를 전체 일정에서 찾는다 ──
+    def test_named_task_is_found_in_the_whole_schedule(self):
+        from farming.models import FarmSchedule
+        for task, sm, em in (('꽃솎기, 열매솎기', 5, 5), ('전정', 1, 12), ('수확', 9, 10)):
+            FarmSchedule.objects.create(item=self.apple, task_name=task, stage='생육과정(주요농작업)',
+                                        start_month=sm, start_period='상', end_month=em, end_period='하')
+        fake = self.use([('farm_schedule', {'crop': '사과', 'task': '열매솎기'}), search('사과 열매솎기 방법', '재배')],
+                        '열매솎기는 5월 상순~5월 하순에 합니다.[근거 1]\n')
+        done = dict(sse(self.ask('사과 열매솎기는 언제 어떻게 해?')))['done']
+        self.assertIn('- 꽃솎기, 열매솎기: 5월 상순~5월 하순', fake.results[0])
+        self.assertNotIn('수확', fake.results[0])
+        self.assertEqual(done['sources'][0]['source_type'], 'farm_schedule')
+        # 일정에 없는 이름이면 전체 농작업 목록을 준다 (다른 이름으로 적힌 작업을 찾을 수 있게)
+        fake = self.use([('farm_schedule', {'crop': '사과', 'task': '적과'})], '답.[근거 1]\n')
+        sse(self.ask('사과 적과는 언제 해?'))
+        self.assertIn("'적과'라는 이름의 작업은 일정에 없다", fake.results[0])
+        self.assertIn('- 수확: 9월 상순~10월 하순', fake.results[0])
+
+    # ── 수정 5: 끝낸 할 일은 추천하지 않는다 ──
+    def todos(self, done_b=False):
+        from agent.models import DailyBrief, DailyTodo
+        from prices.views import _today_kst
+        brief = DailyBrief.objects.create(farm=self.farm(self.user, self.apple), brief_date=_today_kst(), status='OK',
+                                          summary='관수 시설을 보온하고 나무 밑동을 보호하세요', trigger='DAILY')
+        DailyTodo.objects.create(brief=brief, position=1, title='관수 시설을 보온하세요', reason='최저 -2도입니다.', sources=[],
+                                 done_at=timezone.now())
+        DailyTodo.objects.create(brief=brief, position=2, title='나무 밑동을 보호하세요', reason='한파가 옵니다.', sources=[],
+                                 done_at=timezone.now() if done_b else None)
+
+    def test_finished_todo_is_not_given_for_what_to_do_questions(self):
+        self.todos()
+        fake = self.use([('my_todos', {})], '나무 밑동을 보호하세요.[근거 1]\n')
+        sse(self.ask('오늘 내가 뭐부터 하면 돼?'))
+        self.assertIn('- 아직 안 함: 나무 밑동을 보호하세요', fake.results[0])
+        self.assertNotIn('관수 시설', fake.results[0])   # 끝낸 일도, 끝내기 전에 쓴 요약도 넣지 않는다
+        self.assertIn('끝낸 일 1건', fake.results[0])
+
+    def test_all_finished_says_nothing_is_left(self):
+        self.todos(done_b=True)
+        fake = self.use([('my_todos', {})], '오늘 남은 할 일이 없습니다.[근거 1]\n')
+        sse(self.ask('오늘 내가 뭐부터 하면 돼?'))
+        self.assertIn('오늘 할 일을 모두 끝냈다. 남은 할 일이 없다', fake.results[0])
+        self.assertNotIn('관수 시설', fake.results[0])
+        self.assertNotIn('나무 밑동', fake.results[0])
+
+    def test_finished_todos_are_shown_when_asked_for(self):
+        self.todos()
+        fake = self.use([('my_todos', {'include_done': True})], '관수 시설 보온을 끝내셨습니다.[근거 1]\n')
+        sse(self.ask('오늘 내가 끝낸 일이 뭐야?'))
+        self.assertIn('- 끝냄: 관수 시설을 보온하세요 / 왜 오늘인지: 최저 -2도입니다.', fake.results[0])
+        self.assertIn('- 아직 안 함: 나무 밑동을 보호하세요', fake.results[0])
+
+    # ── 2026-12-13 Codex 2차 리뷰 ──
+    # P1-1: 포장 단위·차량 크기·잘못 적은 숫자를 팔 물량으로 읽지 않는다
+    def test_package_weight_truck_capacity_and_bad_number_are_not_sale_volume(self):
+        self.farm(self.user, self.apple, 'SELLING', 500)
+        for question, llm_volume in (('사과 10kg짜리 30상자 언제 팔까?', 10), ('사과 10kg짜리 30상자 언제 팔까?', 300),
+                                     ('2톤 트럭으로 사과 팔까?', 2000), ('사과 1,5톤 언제 팔까?', 1500),
+                                     ('사과 30상자 언제 팔까?', None)):
+            cache.clear()
+            rec, done = self.ask_sale(question, sale(crop='사과', **({'volume_kg': llm_volume} if llm_volume else {})),
+                                      text='춥습니다.\n')
+            rec.assert_not_called()
+            self.assertEqual(done['answer'], P.ASK_TOTAL_VOLUME.format(crop_eul='사과를'), question)
+
+    def test_multiple_volumes_do_not_use_the_first(self):
+        self.farm(self.user, self.apple, 'SELLING', 500)
+        rec, _ = self.ask_sale('사과 300kg 말고 200kg 언제 팔까?', sale(crop='사과', volume_kg=200))
+        self.assertEqual(rec.call_args.args[2], 200)
+        for call in (sale(crop='사과'), sale(crop='사과', volume_kg=250)):   # 어느 쪽인지 모르면 첫 값을 쓰지 않고 되묻는다
+            rec, done = self.ask_sale('사과 300kg 말고 200kg 언제 팔까?', call, text='춥습니다.\n')
+            rec.assert_not_called()
+            self.assertEqual(done['answer'], P.ASK_TOTAL_VOLUME.format(crop_eul='사과를'))
+
+    def test_clear_volume_forms_are_still_read(self):
+        for text, kg in (('500kg', [500]), ('500킬로', [500]), ('1.5톤', [1500]), ('1.5t', [1500]), ('1,200.5kg', [1200.5]),
+                         ('2톤 트럭으로 500kg', [500]), ('10kg짜리 30상자', []), ('2톤 트럭', []), ('1,5톤', []), ('12,34kg', [])):
+            self.assertEqual(agent_tools.said_volumes(text), kg, text)
+
+    # P1-2: 이전 대화의 다른 품목 물량을 가져오지 않는다
+    def after(self, first, question, call):
+        session = dict(sse(self.ask(first)))['done']['session_id']
+        self.use([call], '천안.[근거 1]\n')
+        with mock.patch('chat.views._recommend', return_value=FAKE_RECOMMEND) as rec:
+            sse(self.ask(question, session_id=session))
+        return rec.call_args.args[2]
+
+    def test_previous_other_crop_volume_is_ignored(self):
+        self.farm(self.user, self.apple, 'SELLING', 500)
+        self.assertEqual(self.after('배 700kg 얼마야?', '사과 언제 팔까?', sale(crop='사과', volume_kg=700)), 500)
+
+    def test_previous_same_crop_volume_is_preserved(self):
+        self.farm(self.user, self.apple, 'SELLING', 500)
+        self.assertEqual(self.after('사과 300kg 팔려고 해', '언제 어디에 팔까?', sale(crop='사과', volume_kg=300)), 300)
+
+    # P1-3: 줄이 바뀐 인용은 인용이 아니다. 실제로 있는 근거 번호가 나와야 화면에 내보낸다
+    def stream_chunks(self, chunks):
+        def gen(system, messages, tools, execute, **kw):
+            yield 'round', result(), 1
+            yield 'tool', *search()
+            execute(*search())
+            yield 'tool_done', *search()
+            for ch in chunks:
+                yield 'delta', ch
+            yield 'round', result(''.join(chunks), 100, 50), 0
+        cache.clear()
+        self.search.return_value = EVIDENCE[:1]
+        self.agent.side_effect = gen
+        ev = sse(self.ask('사과 열매 반점', item_id=self.apple.item_id))
+        return ev, ''.join(d['text'] for e, d in ev if e == 'delta'), dict(ev)['done']
+
+    def test_invalid_multiline_citation_never_streams(self):
+        for chunks in (['조언[근거\n', '99]\n'], ['조언[근거\n', '1]\n'], ['조언[근거 99]\n'], ['근거 없는 조언\n']):
+            ev, shown, done = self.stream_chunks(chunks)
+            self.assertNotIn('조언', shown, chunks)
+            self.assertTrue(shown.startswith(P.NOT_FOUND), chunks)
+            self.assertEqual(done['sources'], [])
+            self.assertNotIn('조언', ChatMessage.objects.get(pk=done['message_id']).content)
+            self.assertFalse(self.stream_chunks(chunks)[2]['cached'])
+
+    def test_valid_citation_split_across_chunks(self):
+        for chunks in (['조언[근', '거 1]\n'], ['조언[근거 ', '1]\n'], ['앞줄\n', '뒷줄[근거 1]\n']):
+            ev, shown, done = self.stream_chunks(chunks)
+            self.assertEqual(shown, ''.join(chunks), chunks)
+            self.assertEqual([s['n'] for s in done['sources']], [1])
+            self.assertNotIn('reset', [e for e, _ in ev])
+
+    # P2-1: 등록 물량 안내는 그 물량으로 한 판매 추천 계산을 답에 썼을 때만, 한 번만 붙인다
+    def test_no_volume_note_without_forecast(self):
+        self.farm(self.user, self.pear, 'SELLING', 500)
+        self.use([sale(crop='배')], '천안이 높습니다.[근거 1]\n')
+        plain = (200, {'forecast_available': False, 'market_comparison': [{'market_name': '천안', 'avg_price': 3000}]},
+                 {'date': '2026-12-11'})
+        with mock.patch('chat.views._recommend', return_value=plain):
+            done = dict(sse(self.ask('배 어디서 팔까?')))['done']
+        self.assertIn('천안이 높습니다', done['answer'])
+        self.assertNotIn('등록한 물량', done['answer'])
+
+    def test_no_volume_note_when_sale_evidence_not_cited(self):
+        self.farm(self.user, self.apple, 'SELLING', 500)
+        _, done = self.ask_sale('내 사과 이번 주 날씨 보고 언제 팔까?', sale(crop='사과'), text='이번 주는 춥습니다.[근거 1]\n')
+        self.assertNotIn('등록한 물량', done['answer'])
+        _, done = self.ask_sale('내 사과 이번 주 날씨 보고 언제 어디에 팔까?', sale(crop='사과'), sale(crop='사과'),
+                                text='천안에 파세요.[근거 2][근거 3]\n')
+        self.assertEqual(done['answer'].count('등록한 물량'), 1)

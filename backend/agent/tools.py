@@ -5,6 +5,7 @@
 자료가 없으면 빈 목록을 돌려준다. 없는 자료를 지어내지 않는 것이 이 모듈의 규칙이다.
 숫자는 모두 DB·계산값 그대로다. LLM은 여기서 만든 글을 설명만 한다.
 """
+import re
 from datetime import timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -49,6 +50,27 @@ def farm_schedule(farm, today):
     lines.append('품목의 대표 일정이라 지역·품종에 따라 다를 수 있다.')
     return [_evidence(f'{farm.item.name} 농작업일정 ({_day(today)} 기준)', lines,
                       '농촌진흥청 농사로 농작업일정', 'farm_schedule')]
+
+
+def task_schedule(farm, today, task):
+    """전체 농작업일정에서 이름이 맞는 작업의 시기 (채팅이 "열매솎기는 언제 해?"에 쓴다). "꽃솎기, 열매솎기"처럼 묶인 행도 찾는다.
+    맞는 작업이 없으면 전체 농작업 목록을 준다 (일정에 다른 이름으로 적힌 작업을 읽는 쪽이 찾을 수 있게)."""
+    rows = sch.load_rows(farm.item)
+    if not rows:
+        return []
+    want = re.sub(r'\s+', '', task)
+
+    def named(r):
+        name = re.sub(r'\s+', '', r['task_name'])
+        return want in name or any(p and p in want for p in re.split(r'[,·/]', name))
+
+    found = [r for r in rows if named(r)]
+    work = [r for r in rows if r['kind'] == sch.KIND_WORK]
+    lines = [] if found else [f"'{task}'라는 이름의 작업은 일정에 없다. 아래는 이 품목의 전체 농작업이다."]
+    lines += [f"- {r['task_name']}: {r['period']}" + ('' if r['kind'] == sch.KIND_WORK else f" ({r['kind']})")
+              for r in found or work]
+    lines.append('품목의 대표 일정이라 지역·품종에 따라 다를 수 있다.')
+    return [_evidence(f'{farm.item.name} 농작업일정 (1년 전체)', lines, '농촌진흥청 농사로 농작업일정', 'farm_schedule')]
 
 
 def weekly_farm_info(farm, today):

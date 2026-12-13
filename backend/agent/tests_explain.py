@@ -55,7 +55,7 @@ class ExplainBase(Base):
 
 class ExplainTest(ExplainBase):
     def test_근거만_출처로_남기고_없는_번호와_약제_사용량을_지운다(self):
-        self.llm({'steps': '1. 도장지를 먼저 자릅니다.[근거 1][근거 9]\n2. 만코제브 수화제를 500배로 희석해 바릅니다.[근거 2]',
+        self.llm({'relevant': [1, 2], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1][근거 9]\n2. 만코제브 수화제를 500배로 희석해 바릅니다.[근거 2]',
                   'terms': ['도장지', '주지', '없는말', 3]})
         data, usage = explain.explain(self.todo)
         self.assertEqual(len(usage), 1)
@@ -85,11 +85,132 @@ class ExplainTest(ExplainBase):
             self.assertIn(NOT_FOUND, data['message'])
             self.assertEqual(len(usage), 1)   # LLM은 불렀다 (한도를 쓴다)
 
+    # ── 2026-12-13 Codex 리뷰: 근거 관련성, 불필요한 농약 안내 ──
+    def todo_of(self, title, reason):
+        return DailyTodo.objects.create(brief=self.brief, position=2, title=title, reason=reason, sources=[SCHEDULE_SOURCE])
+
+    def test_할_일과_무관한_근거뿐이면_방법을_만들지_않는다(self):
+        """밑거름 할 일 + 우박 피해 문서만 → LLM을 부르지 않고 자료 없음 안내. 검색은 이유가 아니라 작업 이름으로 한다"""
+        self.search.return_value = [{**EVIDENCE[0], 'title': '사과 우박 피해 관리',
+                                     'text': '우박 피해를 받은 열매는 솎아 내고 나무 세력을 회복시킨다.'}]
+        called = self.llm({'steps': '1. 밑거름을 줍니다.[근거 1]'})
+        data, usage = explain.explain(self.todo_of('밑거름을 주세요', '우박 피해 뒤 나무 세력을 회복해야 합니다.'))
+        self.assertEqual((data['explanation'], data['sources'], usage), (None, [], []))
+        self.assertIn(NOT_FOUND, data['message'])
+        called.assert_not_called()
+        self.assertNotIn('우박', self.search.call_args.args[0])
+        self.assertEqual(self.search.call_args.kwargs['queries'], ['사과 밑거름을 주세요'])
+
+    def test_관수_할_일은_관련_근거의_단계만_남기고_농약_안내_단계를_뺀다(self):
+        self.search.return_value = [
+            {**EVIDENCE[0], 'title': '사과 관수 방법', 'text': '점적 관수는 흙이 마르기 전에 조금씩 자주 준다.'},
+            {**EVIDENCE[1], 'title': '사과 탄저병 방제', 'text': '탄저병은 등록 약제를 뿌린다.'}]
+        called = self.llm({'relevant': [1], 'steps': '1. 흙이 마르기 전에 물을 줍니다.[근거 1]\n2. 농약은 등록된 사용 기준을 확인하세요.[근거 1]\n'
+                                    '3. 탄저병 약을 뿌립니다.[근거 2]\n4. 물을 준 뒤 흙을 덮습니다.\n5. 조금씩 자주 줍니다.[근거 1]'})
+        data, _ = explain.explain(self.todo_of('관수를 하세요', '비가 오지 않아 흙이 말랐습니다.'))
+        # 2: 약제와 관계없는 일의 농약 안내, 3: 할 일과 무관한 근거(LLM에 주지 않았다), 4: 근거 번호 없음 → 뺀다. 번호는 다시 매긴다
+        self.assertEqual(data['explanation'], '1. 흙이 마르기 전에 물을 줍니다.[근거 1]\n2. 조금씩 자주 줍니다.[근거 1]')
+        self.assertEqual([s['n'] for s in data['sources']], [1])
+        self.assertNotIn('탄저병', called.call_args.args[1])
+        self.assertEqual(data['disclaimer'], explain.DISCLAIMER)   # 공통 면책 문구는 그대로
+
+    def test_약제_할_일은_사용_기준_안내와_사용량_치환을_유지한다(self):
+        self.search.return_value = [{**EVIDENCE[0], 'title': '사과 탄저병 방제', 'text': '탄저병 약제는 비 오기 전에 살포한다.'}]
+        self.llm({'relevant': [1], 'steps': '1. 만코제브 수화제를 500배로 희석해 살포합니다.[근거 1]\n2. 농약은 등록된 사용 기준을 확인하세요.[근거 1]'})
+        data, _ = explain.explain(self.todo_of('탄저병 약제를 살포하세요', '비 예보가 있습니다.'))
+        self.assertIn(DOSE_TOKEN, data['explanation'])
+        self.assertNotIn('500배', data['explanation'])
+        self.assertIn('2. 농약은 등록된 사용 기준을 확인하세요.[근거 1]', data['explanation'])
+
+    def test_LLM이_할_일을_다루지_않는다고_본_근거로_쓴_단계는_뺀다(self):
+        """같은 호출에서 받은 relevant(할 일의 방법이 실제로 적힌 근거 번호)에 든 근거만 인용할 수 있다"""
+        steps = '1. 도장지를 먼저 자릅니다.[근거 1]\n2. 자른 면에 도포제를 바릅니다.[근거 2]'
+        self.llm({'relevant': [1], 'steps': steps})
+        data, _ = explain.explain(self.todo)
+        self.assertEqual(data['explanation'], '1. 도장지를 먼저 자릅니다.[근거 1]')
+        self.assertEqual([s['n'] for s in data['sources']], [1])
+        for relevant in ([], None, '1', [9], [True], 'missing'):   # 관련 근거가 없거나 형식이 틀리면 설명하지 않는다
+            self.llm({'steps': steps} if relevant == 'missing' else {'relevant': relevant, 'steps': steps})
+            data, usage = explain.explain(self.todo)
+            self.assertIsNone(data['explanation'], relevant)
+            self.assertIn(NOT_FOUND, data['message'])
+            self.assertEqual(len(usage), 1)
+
+    def test_농가_사례_출처는_방법_설명의_근거로_쓰지_않는다(self):
+        """현장애로기술사례·현장기술지원은 특정 농가의 상담이라 일반 방법의 근거로 쓰지 않는다. 그것뿐이면 자료 없음"""
+        case = [{**EVIDENCE[0], 'n': 1, 'source_type': 'fieldqna', 'title': '사과 전정 문의'},
+                {**EVIDENCE[1], 'n': 2, 'source_type': 'fieldtech', 'title': '사과 전정 현장기술지원'}]
+        self.search.return_value = case
+        called = self.llm({'relevant': [1], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1]'})
+        data, usage = explain.explain(self.todo)
+        self.assertEqual((data['explanation'], usage), (None, []))
+        self.assertIn(NOT_FOUND, data['message'])
+        called.assert_not_called()
+        # 섞여 있으면 농가 사례만 빼고 LLM에 준다. 빠진 만큼 채울 수 있게 넉넉히 찾는다
+        self.search.return_value = case + [{**EVIDENCE[0], 'n': 3}]
+        self.llm({'relevant': [3], 'steps': '1. 도장지를 먼저 자릅니다.[근거 3]\n2. 농가 사례 내용입니다.[근거 1]'})
+        data, _ = explain.explain(self.todo)
+        self.assertEqual(data['explanation'], '1. 도장지를 먼저 자릅니다.[근거 3]')
+        self.assertEqual([s['n'] for s in data['sources']], [3])
+        self.assertGreater(self.search.call_args.kwargs['size'], explain.EVIDENCE_SIZE)
+
     def test_판매_할_일은_검색하지_않고_판매_추천을_안내한다(self):
         self.todo.sources = [{**SCHEDULE_SOURCE, 'source_type': 'recommendation'}]
         data, usage = explain.explain(self.todo)
         self.assertEqual((data['explanation'], data['message'], usage), (None, explain.SALE_NOTICE, []))
         self.search.assert_not_called()
+
+    # ── 2026-12-13 Codex 2차 리뷰: 근거를 자르는 순서, 띄어쓰기, 농약 안내 ──
+    WATER = [{**EVIDENCE[0], 'title': '사과 관수 방법', 'text': '점적 관수는 흙이 마르기 전에 조금씩 자주 준다.'}]
+
+    def test_relevant_document_after_sixth_result(self):
+        """할 일을 다루는 근거를 먼저 고른 뒤 6개로 자른다: 7번째에 있는 밑거름 자료를 쓴다. 번호는 검색 결과의 번호 그대로"""
+        hail = [{**EVIDENCE[0], 'n': n, 'title': '사과 우박 피해 관리', 'text': '우박 피해를 받은 열매는 솎아 낸다.'} for n in range(1, 7)]
+        self.search.return_value = hail + [{**EVIDENCE[0], 'n': 7, 'title': '사과 밑거름 방법', 'text': '밑거름은 땅이 얼기 전에 준다.'}]
+        called = self.llm({'relevant': [7], 'steps': '1. 땅이 얼기 전에 밑거름을 줍니다.[근거 7]\n2. 우박 이야기.[근거 1]'})
+        data, _ = explain.explain(self.todo_of('밑거름을 주세요', '수확이 끝났습니다.'))
+        self.assertEqual(data['explanation'], '1. 땅이 얼기 전에 밑거름을 줍니다.[근거 7]')
+        self.assertEqual([(s['n'], s['title']) for s in data['sources']], [(7, '사과 밑거름 방법')])
+        self.assertIn('[근거 7]', called.call_args.args[1])
+        self.assertNotIn('우박', called.call_args.args[1])
+        # 관련 근거가 많아도 LLM에는 6개까지만 준다
+        self.search.return_value = [{**EVIDENCE[0], 'n': n, 'title': '사과 밑거름 방법', 'text': '밑거름'} for n in range(1, 9)]
+        called = self.llm({'relevant': [1], 'steps': '1. 밑거름을 줍니다.[근거 1]'})
+        explain.explain(self.todo_of('밑거름을 주세요', '수확이 끝났습니다.'))
+        self.assertEqual(called.call_args.args[1].count('[근거 '), explain.EVIDENCE_SIZE)
+
+    def test_task_keyword_ignores_spacing(self):
+        for title, text in (('열매솎기를 하세요', '열매 솎기는 꽃이 진 뒤에 한다.'), ('꽃 솎기를 하세요', '꽃솎기는 일찍 할수록 좋다.'),
+                            ('밑거름을 주세요', '밑 거름은 땅이 얼기 전에 준다.')):
+            self.search.return_value = [{**EVIDENCE[0], 'title': '사과 과원 관리', 'text': text}]
+            self.llm({'relevant': [1], 'steps': '1. 근거대로 합니다.[근거 1]'})
+            data, _ = explain.explain(self.todo_of(title, '시기입니다.'))
+            self.assertEqual(data['explanation'], '1. 근거대로 합니다.[근거 1]', title)
+
+    def test_generic_pesticide_notice_is_removed_and_steps_renumbered(self):
+        self.search.return_value = self.WATER
+        self.llm({'relevant': [1], 'steps': '1. 물을 주세요.[근거 1]\n2. 등록된 사용 기준을 확인하세요.[근거 1]\n'
+                                    '3. 물을 준 뒤 살핍니다. 등록된 사용 기준을 확인하세요.[근거 1]'})
+        data, _ = explain.explain(self.todo_of('관수를 하세요', '흙이 말랐습니다.'))
+        self.assertEqual(data['explanation'], '1. 물을 주세요.[근거 1]\n2. 물을 준 뒤 살핍니다.[근거 1]')
+        # 남는 단계가 없으면 자료 없음
+        self.llm({'relevant': [1], 'steps': '1. 등록된 사용 기준을 확인하세요.[근거 1]'})
+        data, _ = explain.explain(self.todo_of('관수를 하세요', '흙이 말랐습니다.'))
+        self.assertIsNone(data['explanation'])
+        self.assertIn(NOT_FOUND, data['message'])
+
+    def test_pesticide_in_reason_does_not_change_task(self):
+        self.search.return_value = self.WATER
+        self.llm({'relevant': [1], 'steps': '1. 물을 주세요.[근거 1]\n2. 농약은 등록된 사용 기준을 확인하세요.[근거 1]'})
+        data, _ = explain.explain(self.todo_of('관수하세요', '약제 살포 전입니다'))
+        self.assertEqual(data['explanation'], '1. 물을 주세요.[근거 1]')
+
+    def test_actual_pesticide_task_preserves_notice(self):
+        self.search.return_value = [{**EVIDENCE[0], 'title': '사과 탄저병 방제', 'text': '탄저병은 비 오기 전에 약을 뿌린다.'}]
+        steps = '1. 비 오기 전에 뿌립니다.[근거 1]\n2. 등록된 사용 기준을 확인하세요.[근거 1]'
+        self.llm({'relevant': [1], 'steps': steps})
+        data, _ = explain.explain(self.todo_of('탄저병 약을 뿌리세요', '비 예보가 있습니다.'))
+        self.assertEqual(data['explanation'], steps)
 
 
 @override_settings(LLM_DAILY_LIMIT=2)
@@ -104,7 +225,7 @@ class ExplainApiTest(ExplainBase):
         return ChatMessage.objects.filter(session__user=self.user, role='user').count()
 
     def test_설명하면_한도를_쓰고_기록을_남기며_다시_누르면_저장한_것을_준다(self):
-        called = self.llm({'steps': '1. 도장지를 먼저 자릅니다.[근거 1]', 'terms': ['도장지']})
+        called = self.llm({'relevant': [1], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1]', 'terms': ['도장지']})
         res = self.client.post(self.url)
         self.assertEqual(res.status_code, 200)
         body = res.json()
@@ -138,7 +259,7 @@ class ExplainApiTest(ExplainBase):
         self.assertEqual(self.used(), 0)
 
     def test_한도를_넘으면_429(self):
-        self.llm({'steps': '1. 도장지를 먼저 자릅니다.[근거 1]'})
+        self.llm({'relevant': [1], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1]'})
         session = ChatSession.objects.create(user=self.user, title='q')
         for _ in range(2):
             ChatMessage.objects.create(session=session, role='user', content='q')

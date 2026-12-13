@@ -30,7 +30,7 @@ from rag.store import StoreUnavailable
 
 logger = logging.getLogger(__name__)
 
-CITE_RE = re.compile(r'\[근거\s*(\d+(?:\s*[,·]\s*\d+)*)\]')
+CITE_RE = re.compile(r'\[근거[ \t]*(\d+(?:[ \t]*[,·][ \t]*\d+)*)\]')   # 줄이 바뀐 "[근거\n1]"은 인용이 아니다 (화면이 번호로 그리지 못한다)
 HANGUL_RE = re.compile(r'[가-힣]')
 LATIN_RE = re.compile(r'[A-Za-z]')
 ENGLISH_LINE_LETTERS = 20   # 한글 없이 영문자가 이만큼 있는 줄은 영어로 쓴 생각 과정으로 본다
@@ -162,9 +162,11 @@ def cited(answer, evidence):
             for n in sorted(nums) if n in by_n]
 
 
-def answer_cache_key(crop, question):
+def answer_cache_key(today, crop, farms, question):
+    """같은 질문 캐시의 열쇠. LLM에 들어가는 값(오늘·선택 품목·내 농사 목록·질문)을 모두 넣는다.
+    → 내 농사가 다른 회원, 다른 날짜와는 답을 나누지 않는다. v2: 작물·질문만 넣던 옛 열쇠의 답을 다시 쓰지 않는다"""
     norm = re.sub(r'\s+', ' ', question).strip()
-    return 'chat:answer:' + hashlib.sha256(f'{crop}|{norm}'.encode()).hexdigest()
+    return 'chat:answer:v2:' + hashlib.sha256(f'{today.isoformat()}|{crop}|{farms}|{norm}'.encode()).hexdigest()
 
 
 def _stream_answer(system, user_content, evidence, usage, max_tokens=1500):
@@ -350,10 +352,11 @@ def run(user, question, item, history, today, recommend, market=None, image=None
         return
 
     # 2) 같은 질문 캐시 (REQ-NFR-002). 대화 첫 질문만 (앞 대화에 따라 뜻이 바뀌는 질문을 피하려고)
-    # 품목을 고르지 않은 회원은 내 농사가 검색 품목을 정할 수 있어(P.AGENT_SYSTEM) 답이 회원마다 다르다 → 캐시를 쓰지 않는다
-    my_farms = T.my_farms(user)
-    key = answer_cache_key(crop, question)
-    use_cache = not history and (crop or not my_farms)
+    # 내 농사 목록은 LLM에 들어가 답을 바꿀 수 있다 → 열쇠에 넣어, 내 농사가 같은(또는 없는) 회원끼리만 답을 나눈다
+    # 내 농사의 물량은 넣지 않는다: 판매 도구가 서버에서 직접 찾아 쓴다 (agent_tools.sale_recommendation)
+    farms = '\n'.join(f'- {f.item.name}: {f.get_stage_display()}' for f in T.my_farms(user)) or '(없음)'
+    key = answer_cache_key(today, crop, farms, question)
+    use_cache = not history
     if use_cache:
         hit = cache.get(key)
         if hit:
@@ -374,12 +377,11 @@ def run(user, question, item, history, today, recommend, market=None, image=None
             failed.append(exc)
             return '자료 검색을 쓸 수 없습니다.'
 
-    # 내 농사의 물량은 넣지 않는다: 판매 질문에 물량이 없으면 되묻는 것이 기준이다 (REQ-CHT-002)
-    farms = '\n'.join(f'- {f.item.name}: {f.get_stage_display()}' for f in my_farms) or '(없음)'
     content = P.AGENT_USER.format(today=f'{today.isoformat()} ({T.WEEKDAYS[today.weekday()]}요일)', crop=crop or '(선택 안 함)',
                                   farms=farms, history=history_text(history), question=question)
     yield 'status', {'step': 'think', 'message': '질문을 이해하는 중'}
     f, intent_sent, step, left, called, shown = None, False, None, 0, False, False   # shown: 이 응답의 글을 화면에 보냈다
+    held = ''   # 유효한 근거 번호가 처음 나올 때까지 모아 두는 글. 끝까지 안 나오면 화면에 보내지 않고 버린다 (REQ-CHT-003)
     for event in llm.stream_tools(P.AGENT_SYSTEM, [{'role': 'user', 'content': content}], T.defs(), execute,
                                   max_tokens=1500, max_rounds=MAX_TOOL_ROUNDS):
         kind = event[0]
@@ -388,7 +390,11 @@ def run(user, question, item, history, today, recommend, market=None, image=None
                 continue
             if f is None:
                 f = LineFilter(ctx.evidence)
-            out = f.feed(event[1])
+            out = held + f.feed(event[1])
+            if not shown and not cited(out, ctx.evidence.values()):   # 실제로 있는 근거 번호를 댄 인용이 나와야 내보낸다
+                held = out
+                continue
+            held = ''
             if out:
                 if not intent_sent:
                     yield 'intent', {'intent': ctx.intent()}
@@ -413,26 +419,35 @@ def run(user, question, item, history, today, recommend, market=None, image=None
         else:   # round: 응답 하나가 끝났다. event[2] = 이 응답이 부른 도구 수
             usage.add(event[1])
             if event[2]:    # 도구를 부른 응답에 섞인 글(머리말)은 버린다
-                f, step, left = None, None, event[2]
+                f, step, left, held = None, None, event[2], ''
                 if shown:   # 근거가 생긴 뒤 쓴 글은 이미 화면에 나갔다 → 화면도 지우게 한다 (docs/api.md 2.7 reset)
                     yield 'reset', {}
-            shown = False
+                shown = False
 
     evidence = list(ctx.evidence.values())
     text = ''
     if evidence and f is not None:
-        tail = f.flush()
-        text = f.text()
-        if text:
+        tail = held + f.flush()
+        # 유효한 근거 번호가 하나도 없는 답은 버린다 (없는 번호만 댔거나 번호를 쓰지 않았다). 이런 글은 held에만 있어 화면에 나가지 않았다
+        sources = cited(f.text(), evidence)
+        if sources:
+            text = f.text()
             if not intent_sent:
                 yield 'intent', {'intent': ctx.intent()}
             if tail:
                 yield 'delta', {'text': tail}
+            # 내 농사에 등록한 물량으로 계산했다는 것은 서버가 덧붙인다 (LLM에 맡기지 않는다). 답이 그 판매 추천 근거를 인용했을 때만, 한 번만
+            for note in dict.fromkeys(ctx.evidence[s['n']].get('volume_note') for s in sources):
+                if note:
+                    yield 'delta', {'text': f'\n\n{note}'}
+                    text = f'{text}\n\n{note}'
     if not text:
         # 답을 쓰지 못한 경우: 정해진 문구로 안내한다
-        if ctx.direct and not evidence:
+        if shown:   # 방어: 이미 내보낸 글이 마지막 검사에서 떨어졌으면 화면에서도 지운다
+            yield 'reset', {}
+        if ctx.direct:      # 되묻거나 안내할 문구가 있다 (다른 도구의 근거가 있어도 답을 쓰지 못했으면 이 문구)
             intent, msg, disclaimer = *ctx.direct, False
-        elif called:        # 도구를 불렀지만 근거가 없다 (도구가 실패해 역할을 모르면 범위밖으로 적는다)
+        elif called:        # 도구를 불렀지만 근거가 없거나, 근거를 대지 못한 답이다 (도구가 실패해 역할을 모르면 범위밖으로 적는다)
             intent, msg, disclaimer = (ctx.tried or ['범위밖'])[0], f'{P.NOT_FOUND}. 다른 표현으로 물어보시거나 가까운 농업기술센터에 문의해 주세요.', True
         else:               # 도구를 부르지 않았다 = 범위 밖 (REQ-CHT-004)
             intent, msg, disclaimer = '범위밖', P.OUT_OF_SCOPE, False
@@ -453,7 +468,7 @@ def run(user, question, item, history, today, recommend, market=None, image=None
     result = done(ctx.intent(), text, None, evidence=evidence, guide_links=links)
     if ctx.recommendation:
         result[1]['recommendation'] = ctx.recommendation
-    # 자료 검색만으로 답한 것만 저장한다 (내 농사·날씨·가격이 들어간 답은 회원·날짜마다 다르다)
-    if use_cache and set(ctx.used) == {'search_docs'}:
+    # 자료 검색만 시도해 답한 것만 저장한다 (내 농사·날씨·알림·가격 도구는 빈 결과였어도 시도했으면 저장하지 않는다)
+    if use_cache and set(ctx.called) == {'search_docs'}:
         cache.set(key, {k: result[1][k] for k in ('intent', 'answer', 'sources', 'guide_links')}, ANSWER_CACHE_SECONDS)
     yield result
