@@ -34,10 +34,26 @@ describe('applyChatEvent', () => {
     expect(r).toMatchObject({ state: 'done', content: '최종 답\n\n면책', sources })
   })
 
+  it('reset 이벤트면 그린 글을 지우고 다음 조각부터 새로 그린다', () => {
+    const r = newReply()
+    applyChatEvent(r, 'delta', { text: '버려질 글' })
+    applyChatEvent(r, 'reset', {})
+    expect(r.content).toBe('')
+    applyChatEvent(r, 'delta', { text: '새 답' })
+    expect(r.content).toBe('새 답')
+  })
+
   it('error 이벤트면 진행 상태를 지우고 오류로 끝낸다', () => {
     const r = newReply()
     applyChatEvent(r, 'error', { code: 'UPSTREAM_ERROR', message: '답변을 만들지 못했습니다.' })
     expect(r).toMatchObject({ state: 'error', status: '', error: '답변을 만들지 못했습니다.' })
+  })
+
+  it('글을 그리다가 오류가 나면 그리던 글을 지운다 (끝까지 확인되지 않은 답이 화면에 남지 않게)', () => {
+    const r = newReply()
+    applyChatEvent(r, 'delta', { text: '쓰다 만 답[근거 1]' })
+    applyChatEvent(r, 'error', { code: 'UPSTREAM_ERROR', message: '답변을 만들지 못했습니다.' })
+    expect(r).toMatchObject({ state: 'error', content: '', sources: [] })
   })
 })
 
