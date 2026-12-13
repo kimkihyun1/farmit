@@ -246,6 +246,11 @@ bash infra/scripts/issue-cert.sh
 DC="docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml -f infra/docker-compose.https.yml --profile airflow --profile auction"
 
 # 5. 초기 데이터: 시장·품목 코드, 상담 근거 자료 수집(병해충·현장사례만 외부 API 약 1,900번·약 25분) → 색인
+#    rag_collect에는 주간농사정보 과수 장(weekfarm, 과수 17개 작물)도 들어 있다: 최근 52개 호 hwpx를 받아(약 50번·약 4분) 정제한 글만 캐시한다.
+#    자동 스케줄이 없으니 월 1회쯤 손으로 돌린다: rag_collect --source weekfarm → rag_index --source weekfarm
+#    --max-per-crop 3 처럼 52보다 적게 주면 시험 수집이다: 만든 문서 제목만 보여 주고 문서는 저장하지 않는다 (정제 캐시는 남는다)
+#    받은 호 수가 모자라거나 못 읽은 호가 있으면 기존 문서를 그대로 두고 fail·partial로 끝난다. 문서가 0건인 작물은 그 작물만 그대로 둔다
+#    data/rag/raw/weekfarm/ 에 text_*.json 이 있으면 정제 전 본문을 담은 옛 캐시다. 쓰지 않으니 지운다 (fruit_*.json 이 지금 캐시)
 $DC exec backend python manage.py loaddata markets_collect markets_national items
 $DC exec backend python manage.py rag_collect
 $DC exec backend python manage.py rag_index
