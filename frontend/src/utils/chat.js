@@ -45,7 +45,8 @@ export function applyChatEvent(reply, name, data) {
   else if (name === 'delta') {
     reply.status = ''
     reply.content += data.text
-  } else if (name === 'sources') reply.sources = data.sources
+  } else if (name === 'reset') reply.content = '' // 지금까지 그린 글은 버려진 글이다 (에이전트가 도구를 한 번 더 불렀다)
+  else if (name === 'sources') reply.sources = data.sources
   else if (name === 'done') {
     // 화면은 조각으로 그린 글을 최종 answer(면책 문구 포함)로 바꿔 쓴다
     Object.assign(reply, {
@@ -59,7 +60,8 @@ export function applyChatEvent(reply, name, data) {
 }
 
 export function failReply(reply, message) {
-  Object.assign(reply, { state: 'error', status: '', error: message || '답변을 만들지 못했습니다.' })
+  // 그리던 글은 지운다: 끝까지 오지 않은 답은 서버가 확인·저장하지 않은 글이다
+  Object.assign(reply, { state: 'error', status: '', content: '', sources: [], error: message || '답변을 만들지 못했습니다.' })
 }
 
 // ── 올린 사진 보관 (REQ-CHT-010) ─────────────────

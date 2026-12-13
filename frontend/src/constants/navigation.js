@@ -35,6 +35,7 @@ export const SECTIONS = [
     label: '농사',
     icon: 'sprout',
     pages: [
+      { name: 'myfarm', label: '내 농사' },
       { name: 'farming', label: '재배 정보' },
       { name: 'diagnose', label: '증상 진단' },
     ],

@@ -1,9 +1,11 @@
-"""채팅 답변 흐름 (Y13, REQ-CHT-001~005).
+"""채팅 답변 흐름 (Y13 → K67에서 도구 호출 에이전트로 바꿈, REQ-CHT-001~005, REQ-AGT-009).
 
-질문 1건: 다른 품목·범위 밖 규칙 검사(LLM 없음) → 역할 판단(LLM 1번) → 범위 밖이면 안내(답변 LLM 없음)
-→ 판매: 품목·물량을 되묻거나 판매 추천 계산 결과를 설명
-→ 시세: 물은 주 앞뒤 가격·물량, 1년 전, 명절, 주산지 사건, 생산량을 DB에서 모아 설명 (chat/price_context.py)
-→ 그 밖: RAG 검색 → 답변 스트리밍
+질문 1건: 다른 품목·범위 밖 규칙 검사(LLM 없음) → 같은 질문 캐시 → 에이전트(rag.llm.stream_tools):
+  LLM이 도구(chat/agent_tools.py: 자료 검색·판매 추천·지난 가격·오늘 할 일·농작업일정·날씨·알림)를 골라 부르고,
+  도구가 돌려준 근거(한 답변 안에서 번호를 이어 매긴다)만으로 답을 스트리밍한다.
+  - 품목·물량을 되물어야 하거나 예측·거래 기록이 없고 다른 근거도 없으면 → 정해진 안내 문구 (답변 LLM 없음)
+  - 도구를 하나도 부르지 않았으면 → 범위 밖 안내. 도구를 불렀지만 근거가 없으면 → "자료에서 확인되지 않습니다"
+  - 역할(intent)은 근거를 돌려준 도구로 정한다. 둘 이상이면 '종합'
 사진이 있으면(REQ-CHT-010) 위 흐름 대신 _photo(): 사진 판독(LLM 1번) → 아는 작물이면 RAG 답변, 아니면 사진만 보고 답변.
 → 줄마다 약제 사용량 치환·근거 목록에 없는 번호 제거 → 인용된 근거만 출처로 → 면책 문구.
 
@@ -11,28 +13,30 @@ run()은 (이벤트 이름, dict)를 차례로 내는 제너레이터다. 뷰가
 """
 import hashlib
 import logging
-import math
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
 
 from django.core.cache import cache
 
+from chat import agent_tools as T
 from chat import price_context
 from chat import prompts as P
-from chat import sale_days
 from codes.models import Item
 from rag import crops as crop_util
 from rag import guide_links as guide
 from rag import llm, retrieve
 from rag.dose_filter import SENT_SPLIT_RE, is_dose, mask_sentence
+from rag.store import StoreUnavailable
 
 logger = logging.getLogger(__name__)
 
-CITE_RE = re.compile(r'\[근거\s*(\d+(?:\s*[,·]\s*\d+)*)\]')
-HISTORY_TURNS = 4            # 역할 판단에 넣는 이전 메시지 수
+CITE_RE = re.compile(r'\[근거[ \t]*(\d+(?:[ \t]*[,·][ \t]*\d+)*)\]')   # 줄이 바뀐 "[근거\n1]"은 인용이 아니다 (화면이 번호로 그리지 못한다)
+HANGUL_RE = re.compile(r'[가-힣]')
+LATIN_RE = re.compile(r'[A-Za-z]')
+ENGLISH_LINE_LETTERS = 20   # 한글 없이 영문자가 이만큼 있는 줄은 영어로 쓴 생각 과정으로 본다
+HISTORY_TURNS = 4            # 에이전트에 넣는 이전 메시지 수
 EVIDENCE_SIZE = 6
-MAX_VOLUME_KG = 1_000_000_000
+MAX_TOOL_ROUNDS = 4          # 질문 1건에서 도구를 부르는 LLM 응답 수의 상한 (비용)
 ANSWER_CACHE_SECONDS = 60 * 60 * 24
 SALES_SOURCE = {'n': 1, 'title': '팜잇 판매 추천 계산', 'source_label': '팜잇 (aT 정산가격·주간 가격 예측)',
                 'url': '', 'source_type': 'recommendation'}
@@ -81,38 +85,12 @@ def history_text(history):
     return '\n'.join(lines) or '(없음)'
 
 
-def classify(question, crop, history, today, usage):
-    data, results = llm.complete_json(P.CLASSIFY_SYSTEM, P.CLASSIFY_USER.format(
-        today=today.isoformat(), crop=crop or '(선택 안 함)', history=history_text(history), question=question),
-        max_tokens=300)
-    for r in results:
-        usage.add(r)
-    data = data or {}
-    intent = data.get('intent') if data.get('intent') in P.INTENTS else '재배'
-    queries = [q for q in (data.get('queries') or []) if isinstance(q, str)][:4]
-    try:
-        volume = float(data['volume_kg']) if data.get('volume_kg') is not None else None
-    except (TypeError, ValueError):
-        volume = None
-    # NaN·무한대·터무니없는 값(LLM이 json으로 줄 수 있다)은 물량이 없는 것으로 보고 다시 묻는다
-    if volume is not None and not (math.isfinite(volume) and 0 < volume <= MAX_VOLUME_KG):
-        volume = None
-    desired = None
-    try:
-        if data.get('desired_date'):
-            desired = date.fromisoformat(str(data['desired_date']))
-    except ValueError:
-        pass
-    return {'intent': intent, 'crop': data.get('crop') if isinstance(data.get('crop'), str) else None,
-            'queries': queries, 'volume_kg': volume, 'desired_date': desired,
-            'target_date': price_context.parse_target(data.get('target_date'), today, question) if data.get('target_date') else None}
-
-
 class LineFilter:
     """스트리밍 글자를 줄 단위로 모아 안전 처리한 뒤 내보낸다.
 
     - 약제 사용량 → "[사용량: 등록 기준 확인]" (REQ-CHT-005). 처리 전 숫자가 화면에 잠깐도 나오지 않게 줄이 끝나야 내보낸다
     - [근거 n]에서 근거 목록에 없는 번호를 지운다 (REQ-CHT-003)
+    - 한글이 없는 영어 문장 줄은 버린다 (모델이 생각 과정을 영어로 흘릴 때가 있다, K67)
     """
 
     def __init__(self, valid_numbers):
@@ -120,6 +98,7 @@ class LineFilter:
         self.buf = ''
         self.parent = ''
         self.out = []
+        self.dropped = False    # 바로 앞 줄을 버렸다 → 이어지는 빈 줄도 버린다
 
     def _fix_cites(self, line):
         def rep(m):
@@ -129,6 +108,12 @@ class LineFilter:
         return CITE_RE.sub(rep, line)
 
     def _line(self, line):
+        """줄 하나를 처리해 돌려준다. 버리는 줄이면 None."""
+        english = not HANGUL_RE.search(line) and len(LATIN_RE.findall(line)) >= ENGLISH_LINE_LETTERS
+        if english or (self.dropped and not line.strip()):
+            self.dropped = True
+            return None
+        self.dropped = False
         # 문장마다 앞 문장(같은 줄의 앞 문장, 없으면 앞 줄)을 문맥으로 본다.
         # "만코제브 수화제를 쓰세요. 500배로 타서 뿌립니다."의 둘째 문장도 약제 문맥으로 잡으려고
         parts = SENT_SPLIT_RE.split(line)
@@ -150,14 +135,16 @@ class LineFilter:
         lines = []
         while '\n' in self.buf:
             line, self.buf = self.buf.split('\n', 1)
-            lines.append(self._line(line) + '\n')
+            line = self._line(line)
+            if line is not None:
+                lines.append(line + '\n')
         return ''.join(lines)
 
     def flush(self):
         if not self.buf:
             return ''
         line, self.buf = self.buf, ''
-        return self._line(line)
+        return self._line(line) or ''
 
     def text(self):
         return '\n'.join(self.out).strip()
@@ -175,9 +162,11 @@ def cited(answer, evidence):
             for n in sorted(nums) if n in by_n]
 
 
-def answer_cache_key(crop, question):
+def answer_cache_key(today, crop, farms, question):
+    """같은 질문 캐시의 열쇠. LLM에 들어가는 값(오늘·선택 품목·내 농사 목록·질문)을 모두 넣는다.
+    → 내 농사가 다른 회원, 다른 날짜와는 답을 나누지 않는다. v2: 작물·질문만 넣던 옛 열쇠의 답을 다시 쓰지 않는다"""
     norm = re.sub(r'\s+', ' ', question).strip()
-    return 'chat:answer:' + hashlib.sha256(f'{crop}|{norm}'.encode()).hexdigest()
+    return 'chat:answer:v2:' + hashlib.sha256(f'{today.isoformat()}|{crop}|{farms}|{norm}'.encode()).hexdigest()
 
 
 def _stream_answer(system, user_content, evidence, usage, max_tokens=1500):
@@ -363,8 +352,12 @@ def run(user, question, item, history, today, recommend, market=None, image=None
         return
 
     # 2) 같은 질문 캐시 (REQ-NFR-002). 대화 첫 질문만 (앞 대화에 따라 뜻이 바뀌는 질문을 피하려고)
-    key = answer_cache_key(crop, question)
-    if not history:
+    # 내 농사 목록은 LLM에 들어가 답을 바꿀 수 있다 → 열쇠에 넣어, 내 농사가 같은(또는 없는) 회원끼리만 답을 나눈다
+    # 내 농사의 물량은 넣지 않는다: 판매 도구가 서버에서 직접 찾아 쓴다 (agent_tools.sale_recommendation)
+    farms = '\n'.join(f'- {f.item.name}: {f.get_stage_display()}' for f in T.my_farms(user)) or '(없음)'
+    key = answer_cache_key(today, crop, farms, question)
+    use_cache = not history
+    if use_cache:
         hit = cache.get(key)
         if hit:
             yield 'intent', {'intent': hit['intent']}
@@ -372,125 +365,110 @@ def run(user, question, item, history, today, recommend, market=None, image=None
             yield 'final', {**hit, 'usage': usage, 'cached': True}
             return
 
-    # 3) 역할 판단 (LLM 1번)
-    yield 'status', {'step': 'classify', 'message': '질문을 이해하는 중'}
-    c = classify(question, crop, history, today, usage)
-    intent = c['intent']
-    yield 'intent', {'intent': intent}
-    if intent == '범위밖':
-        yield 'delta', {'text': P.OUT_OF_SCOPE}
-        yield done('범위밖', P.OUT_OF_SCOPE, [], disclaimer=False)
-        return
-    q_crop = crop or (c['crop'] if c['crop'] in known else None)
-    if crop and c['crop'] and c['crop'] != crop and c['crop'] in known:
-        msg = P.OTHER_CROP.format(crop=crop, other=c['crop'], other_ro=P.josa(c['crop'], '으로', '로'))
-        yield 'delta', {'text': msg}
-        yield done(intent, msg, [], disclaimer=False)
-        return
+    # 3) 에이전트: 도구를 골라 부르고, 도구가 돌려준 근거만으로 답한다 (REQ-AGT-009)
+    ctx = T.Context(user=user, question=question, item=item, crop=crop, known=known, history=history, today=today,
+                    recommend=recommend, market=market)
+    failed = []
 
-    # 4) 시세 상담: 지난 가격 변동 원인 (REQ-CHT-009). 숫자는 DB에서 계산하고 LLM은 설명만 한다
-    if intent == '시세':
-        price_item = item or find_item(q_crop or c['crop'])
-        if price_item is None:
-            msg = P.UNKNOWN_CROP.format(crop_eun=P.josa(c['crop'], '은', '는')) if c['crop'] else P.ASK_PRICE_CROP
-            yield 'delta', {'text': msg}
-            yield done(intent, msg, [], disclaimer=False)
-            return
-        target = c['target_date'] or price_context.default_target(today)
-        yield 'status', {'step': 'price', 'message': '그 무렵 가격·물량·날씨 기록을 살펴보는 중'}
-        evidence = price_context.build(price_item, target, question, today, market)
-        if not evidence:
-            msg = P.NO_PRICE_DATA.format(crop=price_item.name, week=price_context.monday(target).isoformat())
-            yield 'delta', {'text': msg}
-            yield done(intent, msg, [], disclaimer=False)
-            return
-        yield 'status', {'step': 'answer', 'message': f'근거 {len(evidence)}건으로 설명을 쓰는 중'}
-        text = ''
-        for kind, value in _stream_answer(P.PRICE_SYSTEM, P.PRICE_USER.format(
-                crop=price_item.name, question=question, evidence=retrieve.format_evidence(evidence)),
-                evidence, usage, 1000):
-            if kind == 'answer':
-                text = value['text']
-            else:
-                yield kind, value
-        yield done(intent, text, None, evidence=evidence)
-        return
+    def execute(name, inp):
+        try:
+            return T.run(ctx, name, inp)
+        except StoreUnavailable as exc:   # 검색 저장소 장애는 도구 실패로 넘기지 않고 SSE 오류로 알린다
+            failed.append(exc)
+            return '자료 검색을 쓸 수 없습니다.'
 
-    # 5) 판매 상담 (REQ-CHT-002)
-    if intent == '판매':
-        sale_item = item or find_item(q_crop or c['crop'])
-        if sale_item is None:
-            msg = P.UNKNOWN_CROP.format(crop_eun=P.josa(c['crop'], '은', '는')) if c['crop'] else P.ASK_CROP
-            yield 'delta', {'text': msg}
-            yield done(intent, msg, [], disclaimer=False)
-            return
-        sale_crop = sale_item.name
-        if c['volume_kg'] is None:
-            msg = P.ASK_VOLUME.format(crop_eul=P.josa(sale_crop, '을', '를'))
-            yield 'delta', {'text': msg}
-            yield done(intent, msg, [], disclaimer=False)
-            return
-        yield 'status', {'step': 'recommend', 'message': '시장별 손에 남는 돈을 계산하는 중'}
-        status, data, meta = recommend(user, sale_item, c['volume_kg'], c['desired_date'])
-        if status != 200:
-            msg = P.NO_FORECAST_YET.format(crop=sale_crop)
-            yield 'delta', {'text': msg}
-            yield done(intent, msg, [], disclaimer=False)
-            return
-        yield 'status', {'step': 'answer', 'message': '추천 결과를 설명하는 중'}
-        results, notes, day_lines = data.get('results') or [], [], []
-        if data['forecast_available']:
-            results, note = _market_results(results, _question_market(question, history))
-            notes = [note] if note else []
-            # 날짜 추천: 예측은 주 단위라 1순위 시장의 요일 패턴으로 그 주 안의 날짜를 고른다
-            if results:
-                top = results[0]
-                same = [r for r in results if r['market_id'] == top['market_id']]
-                pattern = sale_days.weekday_pattern(sale_item, top['market_id'], today)
-                day_lines = sale_days.days_text(sale_item, top['market_name'], pattern,
-                                                sale_days.pick_days(same, pattern, today),
-                                                _asks_date(question, history))
-        result_text = '\n'.join([_sales_result_text(data, meta, results, notes)] + ([''] + day_lines if day_lines else []))
-        evidence = [SALES_SOURCE]
-        text = ''
-        for kind, value in _stream_answer(P.SALES_SYSTEM, P.SALES_USER.format(
-                crop=sale_crop, question=question, result=result_text), evidence, usage, 1000):
-            if kind == 'answer':
-                text = value['text']
-            else:
-                yield kind, value
-        result = done(intent, text, None, evidence=evidence)
-        result[1]['recommendation'] = {'item_id': sale_item.item_id, 'volume_kg': c['volume_kg'],
-                                       'top': results[:3]}
-        yield result
-        return
+    content = P.AGENT_USER.format(today=f'{today.isoformat()} ({T.WEEKDAYS[today.weekday()]}요일)', crop=crop or '(선택 안 함)',
+                                  farms=farms, history=history_text(history), question=question)
+    yield 'status', {'step': 'think', 'message': '질문을 이해하는 중'}
+    f, intent_sent, step, left, called, shown = None, False, None, 0, False, False   # shown: 이 응답의 글을 화면에 보냈다
+    held = ''   # 유효한 근거 번호가 처음 나올 때까지 모아 두는 글. 끝까지 안 나오면 화면에 보내지 않고 버린다 (REQ-CHT-003)
+    for event in llm.stream_tools(P.AGENT_SYSTEM, [{'role': 'user', 'content': content}], T.defs(), execute,
+                                  max_tokens=1500, max_rounds=MAX_TOOL_ROUNDS):
+        kind = event[0]
+        if kind == 'delta':
+            if not ctx.evidence:   # 근거가 없을 때 쓴 글(머리말·잡담)은 내보내지 않는다
+                continue
+            if f is None:
+                f = LineFilter(ctx.evidence)
+            out = held + f.feed(event[1])
+            if not shown and not cited(out, ctx.evidence.values()):   # 실제로 있는 근거 번호를 댄 인용이 나와야 내보낸다
+                held = out
+                continue
+            held = ''
+            if out:
+                if not intent_sent:
+                    yield 'intent', {'intent': ctx.intent()}
+                    intent_sent = True
+                shown = True
+                yield 'delta', {'text': out}
+        elif kind == 'tool':
+            called = True
+            status = T.status(event[1])
+            if status and status['step'] != step:
+                step = status['step']
+                yield 'status', status
+        elif kind == 'tool_done':
+            if failed:
+                raise failed[0]
+            left -= 1
+            if left == 0:   # 이 응답이 부른 도구를 모두 실행했다
+                if ctx.direct and not ctx.evidence:
+                    break   # 되묻거나 안내만 하면 된다 (답변 LLM을 부르지 않는다)
+                if ctx.evidence:
+                    yield 'status', {'step': 'answer', 'message': f'근거 {len(ctx.evidence)}건으로 답변을 쓰는 중'}
+        else:   # round: 응답 하나가 끝났다. event[2] = 이 응답이 부른 도구 수
+            usage.add(event[1])
+            if event[2]:    # 도구를 부른 응답에 섞인 글(머리말)은 버린다
+                f, step, left, held = None, None, event[2], ''
+                if shown:   # 근거가 생긴 뒤 쓴 글은 이미 화면에 나갔다 → 화면도 지우게 한다 (docs/api.md 2.7 reset)
+                    yield 'reset', {}
+                shown = False
 
-    # 6) RAG 답변 (병해충·날씨재해·재배)
-    yield 'status', {'step': 'search', 'message': '농촌진흥청 자료를 찾는 중'}
-    # 품목을 고르지 않았고 질문에 작물이 둘 이상이면("사과와 배 중 …") 한 작물 자료로 좁히지 않고 전체에서 찾는다
-    search_crop = q_crop if crop or len(crop_util.find_crops(question, known)) < 2 else None
-    evidence = retrieve.search(question, crop=search_crop, queries=c['queries'], size=EVIDENCE_SIZE)
-    if not evidence:
-        msg = f'{P.NOT_FOUND}. 다른 표현으로 물어보시거나 가까운 농업기술센터에 문의해 주세요.'
-        yield 'delta', {'text': msg}
-        yield done(intent, msg, [])
-        return
-    yield 'status', {'step': 'answer', 'message': f'근거 {len(evidence)}건으로 답변을 쓰는 중'}
+    evidence = list(ctx.evidence.values())
     text = ''
-    for kind, value in _stream_answer(P.ANSWER_SYSTEM, P.ANSWER_USER.format(
-            crop=search_crop or '(선택 안 함)', role=P.INTENT_LABELS[intent], role_format=P.ROLE_FORMAT[intent],
-            question=question, evidence=retrieve.format_evidence(evidence)), evidence, usage):
-        if kind == 'answer':
-            text = value['text']
-        else:
-            yield kind, value
-    # 원문 링크 (REQ-CHT-007): 선택·질문 작물의 길잡이 목차에서 찾는다. 길잡이가 없으면 빈 목록
-    try:
-        links = guide.links_for(q_crop, intent, question, c['queries'])
-    except Exception:  # 링크는 덤이라 목차 파일 문제로 답변을 잃지 않는다
-        logger.exception('guide links failed')
-        links = []
-    result = done(intent, text, None, evidence=evidence, guide_links=links)
-    if not history:
+    if evidence and f is not None:
+        tail = held + f.flush()
+        # 유효한 근거 번호가 하나도 없는 답은 버린다 (없는 번호만 댔거나 번호를 쓰지 않았다). 이런 글은 held에만 있어 화면에 나가지 않았다
+        sources = cited(f.text(), evidence)
+        if sources:
+            text = f.text()
+            if not intent_sent:
+                yield 'intent', {'intent': ctx.intent()}
+            if tail:
+                yield 'delta', {'text': tail}
+            # 내 농사에 등록한 물량으로 계산했다는 것은 서버가 덧붙인다 (LLM에 맡기지 않는다). 답이 그 판매 추천 근거를 인용했을 때만, 한 번만
+            for note in dict.fromkeys(ctx.evidence[s['n']].get('volume_note') for s in sources):
+                if note:
+                    yield 'delta', {'text': f'\n\n{note}'}
+                    text = f'{text}\n\n{note}'
+    if not text:
+        # 답을 쓰지 못한 경우: 정해진 문구로 안내한다
+        if shown:   # 방어: 이미 내보낸 글이 마지막 검사에서 떨어졌으면 화면에서도 지운다
+            yield 'reset', {}
+        if ctx.direct:      # 되묻거나 안내할 문구가 있다 (다른 도구의 근거가 있어도 답을 쓰지 못했으면 이 문구)
+            intent, msg, disclaimer = *ctx.direct, False
+        elif called:        # 도구를 불렀지만 근거가 없거나, 근거를 대지 못한 답이다 (도구가 실패해 역할을 모르면 범위밖으로 적는다)
+            intent, msg, disclaimer = (ctx.tried or ['범위밖'])[0], f'{P.NOT_FOUND}. 다른 표현으로 물어보시거나 가까운 농업기술센터에 문의해 주세요.', True
+        else:               # 도구를 부르지 않았다 = 범위 밖 (REQ-CHT-004)
+            intent, msg, disclaimer = '범위밖', P.OUT_OF_SCOPE, False
+        if not intent_sent:
+            yield 'intent', {'intent': intent}
+        yield 'delta', {'text': msg}
+        yield done(intent, msg, [], disclaimer=disclaimer)
+        return
+
+    links = None
+    if 'search_docs' in ctx.used:
+        # 원문 링크 (REQ-CHT-007): 선택·질문 작물의 길잡이 목차에서 찾는다. 길잡이가 없으면 빈 목록
+        try:
+            links = guide.links_for(ctx.search[0], ctx.search[1], question, ctx.queries)
+        except Exception:  # 링크는 덤이라 목차 파일 문제로 답변을 잃지 않는다
+            logger.exception('guide links failed')
+            links = []
+    result = done(ctx.intent(), text, None, evidence=evidence, guide_links=links)
+    if ctx.recommendation:
+        result[1]['recommendation'] = ctx.recommendation
+    # 자료 검색만 시도해 답한 것만 저장한다 (내 농사·날씨·알림·가격 도구는 빈 결과였어도 시도했으면 저장하지 않는다)
+    if use_cache and set(ctx.called) == {'search_docs'}:
         cache.set(key, {k: result[1][k] for k in ('intent', 'answer', 'sources', 'guide_links')}, ANSWER_CACHE_SECONDS)
     yield result

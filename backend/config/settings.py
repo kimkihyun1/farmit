@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     'alerts',
     'chat',
     'farming',
+    'agent',
 ]
 
 MIDDLEWARE = [

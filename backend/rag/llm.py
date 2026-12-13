@@ -178,6 +178,95 @@ def stream(system, messages, max_tokens=2048, model=None):
     yield 'done', _result(message, model, started)
 
 
+def run_tools(system, messages, tools, execute, max_tokens=2048, max_rounds=6, model=None):
+    """도구 호출 반복 (내 농사 도우미, REQ-AGT-003). 모델이 도구를 부르면 실행해 결과를 돌려주고, 글로 답할 때까지 되풀이한다.
+
+    tools: Anthropic 도구 정의 목록 [{'name', 'description', 'input_schema'}]
+    execute(name, input) → 글자. 예외가 나면 모델에게 "실패"로 돌려준다 (반복은 계속)
+    max_rounds: 도구를 부르는 응답을 이 횟수까지만 받는다. 넘으면 도구를 막고 지금까지 결과로 답하게 한다 (비용 상한)
+    반환: ([호출마다 LlmResult], [(도구 이름, 입력)]). 마지막 답은 results[-1].text
+    Claude 모델만 된다 (GMS의 OpenAI·Gemini 형식은 도구 호출을 만들지 않았다).
+    """
+    model = _model(model)
+    if provider(model) != 'anthropic':
+        raise LlmError('bad_request', '도구 호출은 Claude 모델만 지원합니다')
+    messages = list(messages)
+    results, calls = [], []
+    while True:
+        request = {**_request(system, messages, max_tokens, model), 'tools': tools}
+        if len(results) >= max_rounds:
+            request['tool_choice'] = {'type': 'none'}
+        started = time.monotonic()
+        try:
+            message = get_client().messages.create(**request)
+        except anthropic.AnthropicError as exc:
+            raise _wrap(exc) from None
+        results.append(_result(message, model, started))
+        uses = [b for b in message.content if getattr(b, 'type', '') == 'tool_use']
+        if message.stop_reason != 'tool_use' or not uses:
+            return results, calls
+        # 응답 content는 그대로 돌려보낸다 (tool_use 조각이 빠지면 다음 요청이 400). 결과는 한 메시지에 모두 담는다
+        messages.append({'role': 'assistant', 'content': message.content})
+        tool_results = []
+        for use in uses:
+            calls.append((use.name, use.input))
+            try:
+                content, failed = execute(use.name, use.input), False
+            except Exception as exc:   # 도구 하나가 실패해도 나머지 도구로 답하게 한다
+                logger.warning('llm tool=%s 실패: %s', use.name, type(exc).__name__)
+                content, failed = '이 도구는 지금 쓸 수 없습니다.', True
+            tool_results.append({'type': 'tool_result', 'tool_use_id': use.id, 'content': content, 'is_error': failed})
+        messages.append({'role': 'user', 'content': tool_results})
+
+
+def stream_tools(system, messages, tools, execute, max_tokens=2048, max_rounds=4, model=None):
+    """도구 호출 반복을 스트리밍으로 (채팅 에이전트, REQ-AGT-009). run_tools와 같은 반복이고, 글자를 조각으로 내는 점만 다르다.
+
+    차례로 내는 것 (받는 쪽이 중간에 그만 받아도 된다):
+      ('delta', 글자 조각)            모델이 쓰는 글. 도구를 부르는 응답에 섞인 글(머리말)도 나온다
+      ('tool', 이름, 입력)            도구를 실행하기 직전
+      ('tool_done', 이름, 입력)       그 도구를 실행한 직후
+      ('round', LlmResult, 도구 수)   응답 하나가 끝남. 도구 수가 0이면 마지막 답이다
+    execute·max_rounds·Claude 전용 조건은 run_tools와 같다.
+    """
+    model = _model(model)
+    if provider(model) != 'anthropic':
+        raise LlmError('bad_request', '도구 호출은 Claude 모델만 지원합니다')
+    messages = list(messages)
+    rounds = 0
+    while True:
+        request = {**_request(system, messages, max_tokens, model), 'tools': tools}
+        if rounds >= max_rounds:
+            request['tool_choice'] = {'type': 'none'}
+        rounds += 1
+        started = time.monotonic()
+        try:
+            with get_client().messages.stream(**request) as s:
+                for text in s.text_stream:
+                    yield 'delta', text
+                message = s.get_final_message()
+        except anthropic.AnthropicError as exc:
+            raise _wrap(exc) from None
+        uses = [b for b in message.content if getattr(b, 'type', '') == 'tool_use']
+        if message.stop_reason != 'tool_use':
+            uses = []
+        yield 'round', _result(message, model, started), len(uses)
+        if not uses:
+            return
+        messages.append({'role': 'assistant', 'content': message.content})
+        tool_results = []
+        for use in uses:
+            yield 'tool', use.name, use.input
+            try:
+                content, failed = execute(use.name, use.input), False
+            except Exception as exc:   # 도구 하나가 실패해도 나머지 도구로 답하게 한다
+                logger.warning('llm tool=%s 실패: %s', use.name, type(exc).__name__)
+                content, failed = '이 도구는 지금 쓸 수 없습니다.', True
+            tool_results.append({'type': 'tool_result', 'tool_use_id': use.id, 'content': content, 'is_error': failed})
+            yield 'tool_done', use.name, use.input
+        messages.append({'role': 'user', 'content': tool_results})
+
+
 _JSON_RE = re.compile(r'\{.*\}', re.S)
 
 

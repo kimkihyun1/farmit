@@ -10,6 +10,7 @@ import ItemSelect from '@/components/common/ItemSelect.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import NowWeather from '@/components/home/NowWeather.vue'
+import TodayTodos from '@/components/home/TodayTodos.vue'
 import SellNowTrial from '@/components/recommend/SellNowTrial.vue'
 import { useAlertStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
@@ -406,6 +407,9 @@ const quickActions = computed(() => {
       </div>
       <BaseButton :to="{ name: 'mypage' }" variant="primary">관심 품목 등록</BaseButton>
     </div>
+
+    <!-- 내 농사 오늘 할 일: 에이전트가 만든 할 일과 체크 (REQ-AGT-003·004, 회원만) -->
+    <TodayTodos v-if="!isGuest" />
 
     <!-- 핵심 숫자 줄: 오늘 경매가 · 이번 주 예측 · 주간 평균가를 한 패널에 나란히 (자세한 내용은 아래 카드와 각 화면) -->
     <section class="panel prices">

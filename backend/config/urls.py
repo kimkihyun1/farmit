@@ -15,4 +15,5 @@ urlpatterns = [
     path('api/chat/', include('chat.urls')),
     path('api/farming/', include('farming.urls')),
     path('api/weather/', include('weather.urls')),
+    path('api/', include('agent.urls')),
 ]

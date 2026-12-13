@@ -26,6 +26,7 @@ erDiagram
   auth_user ||--o{ alert : ""
   auth_user ||--o{ chat_session : ""
   auth_user ||--o{ price_alert : ""
+  auth_user ||--o{ my_farm : ""
 
   item ||--o{ user_interest_item : ""
   market ||--o{ user_interest_market : ""
@@ -38,6 +39,9 @@ erDiagram
   item ||--o{ item_producing_area : ""
   item ||--o{ past_case : ""
   item ||--o{ import_monthly : ""
+  item ||--o{ my_farm : ""
+  my_farm ||--o{ daily_brief : ""
+  daily_brief ||--o{ daily_todo : ""
 
   market ||--o{ settle_price : ""
   market ||--o{ auction_trade : ""
@@ -68,6 +72,7 @@ erDiagram
 | 특수 상황 | `import_monthly`, `pest_survey`, `past_case` | 3주차 |
 | 채팅 | `chat_session`, `chat_message` | 4주차 |
 | 재배 | `farm_schedule` | 4주차 (구현됨, `farming` 앱) |
+| 내 농사 도우미 | `my_farm`, `daily_brief`, `daily_todo` | 12월 2~3주 (`agent` 앱, 2026-12-11 추가) |
 | 선택 | `price_alert` | 12월 1주 |
 
 ---
@@ -305,7 +310,7 @@ erDiagram
 | user_id | int | PK, FK | 회원 |
 | market_id | varchar(6) | PK, FK | 시장 |
 
-회원 탈퇴 시 `user_profile`, `user_interest_item`, `user_interest_market`, `sale_record`, `alert`, `chat_session`을 모두 삭제한다 (REQ-USR-004). Django의 `on_delete=CASCADE`로 구현하므로 DB의 FK 제약(`DELETE_RULE`)은 `NO ACTION`이다. 탈퇴 처리는 반드시 Django ORM(`user.delete()`)으로 한다. SQL로 `auth_user`를 직접 지우지 않는다.
+회원 탈퇴 시 `user_profile`, `user_interest_item`, `user_interest_market`, `sale_record`, `alert`, `chat_session`, `my_farm`을 모두 삭제한다 (REQ-USR-004). Django의 `on_delete=CASCADE`로 구현하므로 DB의 FK 제약(`DELETE_RULE`)은 `NO ACTION`이다. 탈퇴 처리는 반드시 Django ORM(`user.delete()`)으로 한다. SQL로 `auth_user`를 직접 지우지 않는다.
 
 ### 2.3 가격
 
@@ -402,8 +407,8 @@ erDiagram
 **삭제 규칙 (`on_delete`).** DB의 FK 제약이 아니라 Django가 처리한다 (2.2절 마지막 문단 참고).
 | 규칙 | 해당 | 의미 |
 |---|---|---|
-| `PROTECT` | `settle_price`·`auction_trade`의 `market`, `item`, `crop_production.item`, `sale_record`의 `market`, `item`, `forecast`의 `market`, `item`, `item_producing_area.station` | 가격 이력이 있는 시장·품목, 주산지가 쓰는 관측소는 지울 수 없다 |
-| `CASCADE` | `user_interest_item`(`user`, `item`), `user_interest_market`(`user`, `market`), `user_profile.user`, `sale_record.user`, `chat_session.user`, `chat_message.session`, `market_closure.market`, `market_route.market`, `item_producing_area.item`, `weather_daily.station` | 부모를 지우면 함께 지운다 |
+| `PROTECT` | `settle_price`·`auction_trade`의 `market`, `item`, `crop_production.item`, `sale_record`의 `market`, `item`, `my_farm.item`, `forecast`의 `market`, `item`, `item_producing_area.station` | 가격 이력이 있는 시장·품목, 주산지가 쓰는 관측소는 지울 수 없다 |
+| `CASCADE` | `user_interest_item`(`user`, `item`), `user_interest_market`(`user`, `market`), `user_profile.user`, `sale_record.user`, `my_farm.user`, `daily_brief.farm`, `daily_todo.brief`, `chat_session.user`, `chat_message.session`, `market_closure.market`, `market_route.market`, `item_producing_area.item`, `weather_daily.station` | 부모를 지우면 함께 지운다 |
 
 **기본값.** `default`는 Django가 값을 채울 때만 적용되고 DB에는 기본값이 없다. SQL로 직접 INSERT하는 수집기는 값을 직접 넣어야 한다. DB에도 기본값을 심을지(`db_default`)는 수집기를 만들 때 정한다.
 | 테이블 | 컬럼 | 기본값 |
@@ -441,9 +446,12 @@ erDiagram
 | `pest_survey` | ncpms_crop_code, insect_key(NCPMS 회차 키), survey_type(기본조사·노지고추 등), survey_year, survey_round, survey_date(조사 기준일), sido, sigungu, sigungu_code, pest_code(inqireCnClCode), pest_name, value(decimal 12,3) | 시군·항목 하나 = 1행. UK(insect_key, sigungu_code, pest_code) `uk_pest_survey`, 인덱스(ncpms_crop_code, survey_date). 회차 번호의 날짜가 해마다 달라 같은 시기 비교는 survey_date로 한다. 품목과는 `item.ncpms_crop_code`로 잇는다. `collectors/pests/ncpms.py`가 UPSERT. **구현됨** (`alerts` 앱) | REQ-ALT-005, REQ-HIS-001 |
 | `past_case` | item_id, market_id, event_type(HEAT_WAVE·HEAVY_RAIN·COLD_WAVE·IMPORT_SURGE·PEST_INCREASE), sido, event_start, event_end(한국 날짜), base_week(사건 시작 주 월요일), base_price(그 주 kg당 가격, 등외·하·5등 이하 제외 물량가중, 원/kg), change_w1~w4(기준 주 대비 1~4주 뒤 변화율 %, 거래 없으면 NULL), normal_w1~w4(평년 같은 주 변화율 %: 사건이 난 해를 뺀 다른 해의 같은 주차 평균, 3년 미만이면 NULL. 계절 움직임과 나란히 보려고 둔다), detail(JSON: share 걸린 주산지 물량 비중 %, places 걸린 주산지 '시도 시군', normal_years 평년에 쓴 해 수), computed_at(UTC) | 사건 1건 × 시장 1곳 = 1행. UK(item_id, market_id, event_type, event_start) `uk_past_case`, 인덱스 `ix_past_case_item_type`(item_id, event_type, event_start). `batch/spark/past_case.py`가 매번 전부 다시 계산해 한 트랜잭션으로 통째로 바꾼다. 시장은 수집·참고 시장. **구현됨** (`alerts` 앱) | REQ-HIS-001 |
 | `chat_session` | user_id, title(첫 질문 앞 40자), created_at | 인덱스 `idx_chat_session_user`(user_id, created_at). user CASCADE. **구현됨** (`chat` 앱) | REQ-CHT-008 |
-| `chat_message` | session_id, role(user·assistant), content, intent(판매·시세·병해충·날씨재해·재배·범위밖, 사용자 메시지는 NULL), sources(JSON, 인용된 근거만), input_tokens, output_tokens(그 답변의 LLM 호출 합계), latency_ms(NULL 허용), created_at | 하루 질문 수(role=user, 한국 시간 오늘) 제한과 비용·응답 시간 측정에 사용. 인덱스 `idx_chat_message_session`(session_id, created_at). session CASCADE. **구현됨** (`chat` 앱) | REQ-CHT-001~008, REQ-NFR-002, 008 |
+| `chat_message` | session_id, role(user·assistant), content, intent(판매·시세·병해충·날씨재해·재배·내농사·종합·범위밖, 사용자 메시지는 NULL. 내농사·종합은 2026-12-12 K67에서 추가), sources(JSON, 인용된 근거만), input_tokens, output_tokens(그 답변의 LLM 호출 합계), latency_ms(NULL 허용), created_at | 하루 질문 수(role=user, 한국 시간 오늘) 제한과 비용·응답 시간 측정에 사용. 인덱스 `idx_chat_message_session`(session_id, created_at). session CASCADE. **구현됨** (`chat` 앱) | REQ-CHT-001~008, REQ-NFR-002, 008 |
 | `farm_schedule` | item_id, task_name, stage(농사로 시기정보 구분, 예: 생육과정(주요농작업)), start_month, start_period(상·중·하), end_month, end_period | 농사로 농작업일정(farmWorkingPlanNew). 품목마다 **대표 일정 하나**(이름이 같음 > 보통 > 노지 > 촉성 > 반촉성)의 시기정보. 끝 월이 시작 월보다 작으면 해를 넘는다. 인덱스 `ix_farm_schedule_item`(item_id, start_month). item CASCADE. 품목 이름은 `rag/crop_names.json`으로 농사로 작물 이름에 맞춘다(item의 `nongsaro_code`는 쓰지 않음). `manage.py collect_farm_schedule`가 품목별로 행을 통째로 바꾼다. **구현됨** (`farming` 앱, 개발 DB 77개 품목·1,985행) | REQ-RAG-002, 003, 005, REQ-COL-006 |
 | `weekly_farm_info` | content_no(농사로 글 번호 `cntntsNo`), title(예: 주간농사정보 제 47호 (2026.11.23~11.29.)), week_start, week_end(제목의 기간, 한국 날짜. 못 읽으면 NULL), registered_on(농사로 등록일), pdf_url(PDF 원문 주소), summary(JSON: PDF '요약' 쪽을 분야별로 자른 `[{"section": "과수", "items": ["(과원 정비) ..."]}]`, 못 읽으면 `[]`), collected_at(UTC) | 호 하나 = 1행. UK(content_no) `uk_weekly_farm_info`. 농사로 주간농사정보(weekFarmInfo)는 본문 없이 첨부(hwpx·pdf)만 줘서, PDF의 요약 쪽만 pypdf로 읽는다. 분야는 농업정보·벼·밭작물·채소·과수·화훼·특작·축산·양봉 순서로 고정. 품목별로 나뉘지 않는다. 작성자 실명(`writerNm`)과 본문(담당자 이름·전화가 있다)은 저장하지 않는다. `manage.py collect_weekly_farm_info`가 최근 호를 UPSERT (키는 `NONGSARO_WEEKFARM_KEY`). compose의 `weekly-farm-collector`가 하루 한 번 실행한다(실패하면 1시간 뒤 재시도). (`farming` 앱) | REQ-RAG-008, REQ-COL-006 |
+| `my_farm` | user_id, item_id, stage(`PREPARE` 준비 중: 아직 심지 않음 · `GROWING` 재배 중 · `SELLING` 판매 중: 수확했거나 저장해 두고 팔 것이 있음), expected_volume_kg(예상 수확량 또는 팔 물량 kg, decimal 12,1, NULL 허용), created_at, updated_at(UTC) | 내 농사 1건 = 회원이 실제로 키우는 품목 하나. UK(user_id, item_id) `uk_my_farm`. 회원당 최대 5개(API가 막는다). 관심 품목(`user_interest_item`)은 가격을 보려는 품목이라 따로 둔다. stage 기본값 `GROWING`. user CASCADE, item PROTECT. **구현됨** (`agent` 앱) | REQ-AGT-001, 002 |
+| `daily_brief` | farm_id, brief_date(한국 날짜), status(`OK` 에이전트가 만듦 · `FALLBACK` LLM 실패로 도구 결과만으로 만듦), summary(한 줄 요약. 새로 할 일이 없으면 그 안내 문장, varchar 300), trigger(`DAILY` 아침 배치(`brief-maker` 서비스, 새 가격 예측이 나와 다시 만든 것 포함) · `WARNING` 특보로 다시 만듦 · `MANUAL` 회원이 홈에서 처음 만듦), model, input_tokens, output_tokens, tool_calls(도구를 부른 횟수), created_at, updated_at(UTC) | 내 농사 1건의 하루치 "오늘 할 일" 묶음. UK(farm_id, brief_date) `uk_daily_brief`: 같은 날 다시 만들면 이 행을 고쳐 쓴다(멱등). 토큰·도구 호출 수는 비용 집계용(REQ-NFR-008). farm CASCADE | REQ-AGT-003, 005 |
+| `daily_todo` | brief_id, position(보여 줄 순서, 1부터), title(할 일, varchar 100), reason(이유, varchar 500), sources(JSON 목록: `{title, source_label, url, source_type}`. 이 할 일이 나온 근거), done_at(체크한 시각 UTC. NULL = 안 끝냄), created_at(UTC) | 할 일 1건. 하루 최대 5건. 근거가 없는 할 일은 저장하지 않는다. 특보로 다시 만들 때 체크한 행(done_at 있음)은 그대로 두고 나머지만 바꾼다. brief CASCADE | REQ-AGT-003, 004 |
 | `price_alert` (선택) | user_id, item_id, market_id, target_price, is_active, notified_at | | REQ-ALT-007 |
 
 ---
@@ -453,7 +461,7 @@ erDiagram
 | 인덱스 | 내용 | 관련 REQ |
 |---|---|---|
 | `press_release` | news_id(정책브리핑 newsId, ES `_id`), title·summary(nori 분석, 요약은 목록의 앞 200자. K55: 낱말 일부 검색용 서브필드 `title.ngram`·`summary.ngram`은 글자 2개씩 자른 조각 — 매핑이 바뀌어 기존 인덱스는 `press_collect --recreate --since 날짜`로 한 번 다시 만든다), published_date(보도 날짜, 한국 날짜 그대로), source(농림축산식품부·농촌진흥청), url, license, collected_at(UTC). 본문·첨부는 저장하지 않는다. 벡터 없이 키워드 검색만. **구현됨** (Y10, `manage.py press_collect`) | REQ-SRC-002, REQ-COL-007, REQ-ALT-006 |
-| `rag_docs` | 문서 조각 1개 = 1문서. chunk_id(`{doc_id}:{순번}`, ES `_id`), doc_id, chunk_no, source_type(`ncpms_pest`·`fieldtech`·`fieldqna`·`disaster`), source_label, title·text(nori 분석), crop_names(keyword, 작물 필터), pest_name, url, license, vector(dense_vector 384, cosine). **구현됨** (Y12: NCPMS 병해충·현장기술지원, Y11: 농작물재해예방정보 최근 24개월 정기 호. `disaster` 문서는 여러 작물을 함께 다뤄 `crop_names`가 비어 있고(공통 문서), 작물 필터는 고른 작물 + 공통 문서를 모두 찾는다. 농업기술길잡이 목차는 색인하지 않고 `data/rag/docs/guide.jsonl`에 두어 원문 링크에만 쓴다 — 공공누리 제4유형. K49: `fieldqna`는 농사로 현장애로기술사례(농가 질문 + 전문가 답변)로, 품목 분류가 없어 제목에서 찾은 작물 이름을 `crop_names`에 넣고 제목에 작물이 없는 글은 색인하지 않는다) | REQ-CHT-001~007, REQ-RAG-001 |
+| `rag_docs` | 문서 조각 1개 = 1문서. chunk_id(`{doc_id}:{순번}`, ES `_id`), doc_id, chunk_no, source_type(`ncpms_pest`·`fieldtech`·`fieldqna`·`disaster`·`weekfarm`), source_label, title·text(nori 분석), crop_names(keyword, 작물 필터), pest_name, url, license, vector(dense_vector 384, cosine). **구현됨** (Y12: NCPMS 병해충·현장기술지원, Y11: 농작물재해예방정보 최근 24개월 정기 호. `disaster` 문서는 여러 작물을 함께 다뤄 `crop_names`가 비어 있고(공통 문서), 작물 필터는 고른 작물 + 공통 문서를 모두 찾는다. 농업기술길잡이 목차는 색인하지 않고 `data/rag/docs/guide.jsonl`에 두어 원문 링크에만 쓴다 — 공공누리 제4유형. K49: `fieldqna`는 농사로 현장애로기술사례(농가 질문 + 전문가 답변)로, 품목 분류가 없어 제목에서 찾은 작물 이름을 `crop_names`에 넣고 제목에 작물이 없는 글은 색인하지 않는다) | REQ-CHT-001~007, REQ-RAG-001 |
 | `collect_log` | MySQL `collect_log`를 옮겨 Kibana에서 시각화. 컬럼은 MySQL과 같고 id(ES `_id`)·source·status는 keyword, target_date·started_at·finished_at(UTC)은 date, error_msg는 text. 이미 옮긴 최대 id 다음 행만 10분마다 옮긴다 (행이 바뀌지 않으므로). **구현됨** (K23, Airflow `collect_log_to_es`, 대시보드 `infra/kibana/collect_status.ndjson`) | REQ-COL-008 |
 
 벡터 검색 저장소는 **ES 통합**으로 정했다 (2026-11-15, 결정 0011). 임베딩은 로컬 `intfloat/multilingual-e5-small`(384차원), 검색은 nori 키워드(BM25) + 벡터(kNN)를 RRF로 합친다. 색인: `python manage.py rag_collect` → `rag_index`. ES는 `infra/elasticsearch`(8.19.3 + analysis-nori) 컨테이너, 127.0.0.1:9200에만 열린다.

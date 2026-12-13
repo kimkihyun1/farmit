@@ -34,6 +34,12 @@ const router = createRouter({
       component: () => import('../views/SalesView.vue'),
       meta: { title: '판매 기록', requiresAuth: true },
     },
+    {
+      path: '/myfarm', // SCR-019 (K65)
+      name: 'myfarm',
+      component: () => import('../views/MyFarmView.vue'),
+      meta: { title: '내 농사', requiresAuth: true },
+    },
     { path: '/farming', name: 'farming', component: () => import('../views/FarmingView.vue'), meta: { title: '재배 정보' } }, // SCR-012
     {
       path: '/farming/diagnose', // SCR-013 (채팅 하루 한도를 같이 써서 회원 전용)
