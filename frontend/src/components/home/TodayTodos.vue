@@ -1,15 +1,16 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { createBrief, explainTodo, fetchTodayBriefs, setTodoDone } from '@/api/myfarm'
+import { createBrief, explainTodo, fetchTodayBriefs, setTodoDone, setTodoState } from '@/api/myfarm'
 import BaseButton from '@/components/common/BaseButton.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useToastStore } from '@/stores/toast'
 import { splitCitations } from '@/utils/chat'
-import { sourceLabels, todoProgress } from '@/utils/myfarm'
+import { STATE_LABELS, carryText, sourceLabels, todoProgress } from '@/utils/myfarm'
 
 // 홈의 "내 농사 오늘 할 일" (REQ-AGT-003·004, docs/api.md 2.11).
 // 내 농사마다 에이전트가 만든 할 일을 이유·근거와 함께 보여 주고 체크한다.
 // 오늘 것이 아직 없으면(아침 배치 전, 오늘 등록) 그 자리에서 한 번 만든다. 회원에게만 쓴다.
+// 지난날 못 한 일은 넘어와 "어제 하셨나요?"·"미룰까요/건너뛸까요?"를 묻는다 (REQ-AGT-010). 끝냄·건너뜀은 농사 일지에 남는다.
 // 할 일의 "어떻게 하나요?"를 누르면 재배 자료에서 찾은 방법 설명을 그 아래에 펼친다 (REQ-AGT-006).
 const toast = useToastStore()
 
@@ -57,6 +58,15 @@ async function toggle(todo) {
   } catch {
     todo.done = !done
     toast.show('체크를 저장하지 못했습니다. 잠시 후 다시 해 주세요.')
+  }
+}
+
+// 했어요 · 내일로 미루기 · 건너뛰기 · 되돌리기
+async function changeState(todo, state) {
+  try {
+    Object.assign(todo, await setTodoState(todo.id, state))
+  } catch {
+    toast.show('저장하지 못했습니다. 잠시 후 다시 해 주세요.')
   }
 }
 
@@ -134,11 +144,26 @@ onMounted(load)
         </p>
 
         <ul v-if="selected.brief.todos.length" class="todos">
-          <li v-for="t in selected.brief.todos" :key="t.id" :class="{ done: t.done }">
+          <li v-for="t in selected.brief.todos" :key="t.id" :class="{ done: t.done, aside: STATE_LABELS[t.state] }">
             <label class="check">
               <input type="checkbox" :checked="t.done" @change="toggle(t)" />
               <span class="todo-title">{{ t.title }}</span>
+              <span v-if="carryText(t.carry_count) && !t.done" class="badge">{{ carryText(t.carry_count) }}</span>
             </label>
+            <p v-if="STATE_LABELS[t.state]" class="ask">
+              {{ STATE_LABELS[t.state] }}
+              <button type="button" class="link" @click="changeState(t, 'OPEN')">되돌리기</button>
+            </p>
+            <p v-else-if="t.prompt === 'ASK_DONE'" class="ask">
+              어제 이미 하셨나요?
+              <button type="button" class="link" @click="changeState(t, 'DONE')">했어요</button>
+            </p>
+            <p v-else-if="t.prompt === 'CONFIRM'" class="ask">
+              며칠째 못 하셨네요. 어떻게 할까요?
+              <button type="button" class="link" @click="changeState(t, 'DONE')">했어요</button>
+              <button type="button" class="link" @click="changeState(t, 'POSTPONED')">내일로 미루기</button>
+              <button type="button" class="link" @click="changeState(t, 'SKIPPED')">건너뛰기</button>
+            </p>
             <p class="reason">{{ t.reason }}</p>
             <p class="sources">
               근거:
@@ -283,8 +308,28 @@ onMounted(load)
   color: var(--color-text-muted);
   text-decoration: line-through;
 }
+.badge {
+  flex: none;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-background-mute);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.aside .todo-title,
+.aside .reason {
+  color: var(--color-text-muted);
+}
 .reason,
 .sources,
+.ask,
 .how-toggle,
 .how {
   margin: var(--space-1) 0 0 calc(1.15rem + var(--space-2));

@@ -1,0 +1,117 @@
+"""농사 일지와 할 일 이월 (2026-12-21, REQ-AGT-004·010). LLM은 tests_brief.fake_llm으로 바꾼다."""
+from datetime import timedelta
+from unittest import mock
+
+from django.test import Client
+from django.utils import timezone
+
+from rag import llm
+
+from . import brief, farmlog
+from .models import DailyBrief, DailyTodo, FarmLog
+from .tests_brief import TODAY, Base, fake_llm
+
+YESTERDAY = TODAY - timedelta(days=1)
+NEW = {'summary': 's', 'todos': [{'title': '새 일을 하세요', 'reason': '이유', 'sources': [1]}]}
+
+
+class TaskKeyTest(Base):
+    def test_농작업일정_이름_작업_묶음_기타_순으로_맞춘다(self):
+        rows = [{'task_name': '꽃솎기, 열매솎기', 'kind': '농작업'}, {'task_name': '개화기', 'kind': '생육 단계'}]
+        self.assertEqual(farmlog.task_key('열매 솎기를 시작하세요', rows), '열매솎기')
+        self.assertEqual(farmlog.task_key('밑거름을 주세요', rows), '시비')
+        self.assertEqual(farmlog.task_key('개화기 날씨를 살펴보세요', rows), '기타')     # 생육 단계는 작업이 아니다
+
+
+class CarryTest(Base):
+    def yesterday(self, *todos):
+        """어제 묶음에 (제목, 상태, 넘어온 횟수) 할 일을 만든다."""
+        old = DailyBrief.objects.create(farm=self.farm, brief_date=YESTERDAY, status='OK', summary='s', trigger='DAILY')
+        return [DailyTodo.objects.create(brief=old, position=i, title=t, reason='어제 이유', sources=[{'title': 'x'}],
+                                         state=state, carry_count=n,
+                                         done_at=timezone.now() if state == 'DONE' else None)
+                for i, (t, state, n) in enumerate(todos, 1)]
+
+    def make(self, answer=NEW):
+        with fake_llm(answer):
+            return brief.generate(self.farm, TODAY, 'DAILY')
+
+    def rows(self, b):
+        return [(t.title, t.state, t.carry_count, farmlog.prompt(t)) for t in b.todos.select_related('carried_from')]
+
+    def test_못_한_일은_오늘_맨_앞으로_넘기고_끝낸_일과_건너뛴_일은_넘기지_않는다(self):
+        self.yesterday(('끝낸 일', 'DONE', 0), ('건너뛴 일', 'SKIPPED', 0), ('못 한 일', 'OPEN', 0))
+        b = self.make()
+        self.assertEqual(self.rows(b), [('못 한 일', 'OPEN', 1, 'ASK_DONE'), ('새 일을 하세요', 'OPEN', 0, None)])
+        self.assertEqual(b.todos.first().reason, '어제 이유')
+
+    def test_다시_만들어도_두_번_넘기지_않고_LLM이_같은_일을_내도_한_번만(self):
+        self.yesterday(('못 한 일', 'OPEN', 0))
+        self.make()
+        b = self.make({'summary': 's', 'todos': [{'title': '못 한 일', 'reason': 'r', 'sources': [1]}]})
+        self.assertEqual(self.rows(b), [('못 한 일', 'OPEN', 1, 'ASK_DONE')])
+
+    def test_LLM이_실패해도_넘어온_일은_나온다(self):
+        self.yesterday(('못 한 일', 'OPEN', 0))
+        with mock.patch('rag.llm.run_tools', side_effect=llm.LlmError('unavailable', 'x')):
+            b = brief.generate(self.farm, TODAY, 'DAILY')
+        self.assertEqual(b.status, 'FALLBACK')
+        self.assertEqual([t.title for t in b.todos.all()], ['못 한 일', '전정 시기입니다. 작업을 챙기세요'])
+
+    def test_두_번_넘어오면_묻고_미룸을_고른_일은_묻지_않고_세_번_넘어온_일은_더_넘기지_않는다(self):
+        self.yesterday(('한 번 넘어온 일', 'OPEN', 1), ('미룬 일', 'POSTPONED', 3), ('오래된 일', 'OPEN', 3))
+        self.assertEqual(self.rows(self.make()), [('한 번 넘어온 일', 'OPEN', 2, 'CONFIRM'), ('미룬 일', 'OPEN', 4, None),
+                                                  ('새 일을 하세요', 'OPEN', 0, None)])
+
+    def test_가장_최근_지난_날에서_넘긴다(self):
+        old = DailyBrief.objects.create(farm=self.farm, brief_date=TODAY - timedelta(days=5), status='OK',
+                                        summary='s', trigger='DAILY')
+        DailyTodo.objects.create(brief=old, position=1, title='며칠 전 일', reason='r')
+        self.assertEqual(self.rows(self.make())[0][:3], ('며칠 전 일', 'OPEN', 1))
+
+
+class TodoStateApiTest(Base):
+    def setUp(self):
+        self.client = Client()
+        self.client.force_login(self.user)
+        patcher = mock.patch('agent.views._today_kst', return_value=TODAY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        b = DailyBrief.objects.create(farm=self.farm, brief_date=TODAY, status='OK', summary='s', trigger='DAILY')
+        self.todo = DailyTodo.objects.create(brief=b, position=1, title='전정을 시작하세요', reason='r', sources=[{'title': 'x'}])
+        self.url = f'/api/todos/{self.todo.id}'
+
+    def patch(self, body):
+        return self.client.patch(self.url, body, 'application/json')
+
+    def test_체크하면_일지에_작업_이름과_남고_취소하면_지운다(self):
+        data = self.patch({'done': True}).json()['data']
+        self.assertEqual((data['done'], data['state'], data['carry_count'], data['prompt']), (True, 'DONE', 0, None))
+        log = FarmLog.objects.get()
+        self.assertEqual((log.farm, log.log_date, log.task_key, log.text, log.result, log.source, log.todo),
+                         (self.farm, TODAY, '전정', '전정을 시작하세요', 'DONE', 'AUTO', self.todo))
+        self.patch({'done': True})
+        self.assertEqual(FarmLog.objects.count(), 1)                    # 두 번 체크해도 한 건
+        data = self.patch({'done': False}).json()['data']
+        self.assertEqual((data['done'], data['state']), (False, 'OPEN'))
+        self.assertFalse(FarmLog.objects.exists())
+
+    def test_건너뛰면_일지에_건너뜀_미루면_기록하지_않는다(self):
+        data = self.patch({'state': 'SKIPPED'}).json()['data']
+        self.assertEqual((data['state'], data['done']), ('SKIPPED', False))
+        self.assertEqual(FarmLog.objects.get().result, 'SKIPPED')
+        self.assertEqual(self.patch({'state': 'POSTPONED'}).json()['data']['state'], 'POSTPONED')
+        self.assertFalse(FarmLog.objects.exists())
+
+    def test_잘못된_본문은_400(self):
+        self.assertEqual(self.patch({}).status_code, 400)
+        self.assertEqual(self.patch({'state': 'LATER'}).status_code, 400)
+
+    def test_오늘_할_일_조회에_상태와_물을_것이_온다(self):
+        old = DailyBrief.objects.create(farm=self.farm, brief_date=YESTERDAY, status='OK', summary='s', trigger='DAILY')
+        prev = DailyTodo.objects.create(brief=old, position=1, title='못 한 일', reason='r')
+        DailyTodo.objects.create(brief=self.todo.brief, position=2, title='못 한 일', reason='r',
+                                 carried_from=prev, carry_count=1)
+        todos = self.client.get('/api/briefs/today').json()['data'][0]['brief']['todos']
+        self.assertEqual([(t['state'], t['carry_count'], t['prompt']) for t in todos],
+                         [('OPEN', 0, None), ('OPEN', 1, 'ASK_DONE')])

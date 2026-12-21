@@ -42,6 +42,8 @@ erDiagram
   item ||--o{ my_farm : ""
   my_farm ||--o{ daily_brief : ""
   daily_brief ||--o{ daily_todo : ""
+  my_farm ||--o{ farm_log : ""
+  daily_todo |o--o| farm_log : ""
 
   market ||--o{ settle_price : ""
   market ||--o{ auction_trade : ""
@@ -72,7 +74,7 @@ erDiagram
 | 특수 상황 | `import_monthly`, `pest_survey`, `past_case` | 3주차 |
 | 채팅 | `chat_session`, `chat_message` | 4주차 |
 | 재배 | `farm_schedule` | 4주차 (구현됨, `farming` 앱) |
-| 내 농사 도우미 | `my_farm`, `daily_brief`, `daily_todo` | 12월 2~3주 (`agent` 앱, 2026-12-11 추가) |
+| 내 농사 도우미 | `my_farm`, `daily_brief`, `daily_todo`, `farm_log` | 12월 2~3주 (`agent` 앱, 2026-12-11 추가. `farm_log`는 2026-12-21) |
 | 선택 | `price_alert` | 12월 1주 |
 
 ---
@@ -408,7 +410,7 @@ erDiagram
 | 규칙 | 해당 | 의미 |
 |---|---|---|
 | `PROTECT` | `settle_price`·`auction_trade`의 `market`, `item`, `crop_production.item`, `sale_record`의 `market`, `item`, `my_farm.item`, `forecast`의 `market`, `item`, `item_producing_area.station` | 가격 이력이 있는 시장·품목, 주산지가 쓰는 관측소는 지울 수 없다 |
-| `CASCADE` | `user_interest_item`(`user`, `item`), `user_interest_market`(`user`, `market`), `user_profile.user`, `sale_record.user`, `my_farm.user`, `daily_brief.farm`, `daily_todo.brief`, `chat_session.user`, `chat_message.session`, `market_closure.market`, `market_route.market`, `item_producing_area.item`, `weather_daily.station` | 부모를 지우면 함께 지운다 |
+| `CASCADE` | `user_interest_item`(`user`, `item`), `user_interest_market`(`user`, `market`), `user_profile.user`, `sale_record.user`, `my_farm.user`, `daily_brief.farm`, `daily_todo.brief`, `farm_log.farm`, `chat_session.user`, `chat_message.session`, `market_closure.market`, `market_route.market`, `item_producing_area.item`, `weather_daily.station` | 부모를 지우면 함께 지운다 |
 
 **기본값.** `default`는 Django가 값을 채울 때만 적용되고 DB에는 기본값이 없다. SQL로 직접 INSERT하는 수집기는 값을 직접 넣어야 한다. DB에도 기본값을 심을지(`db_default`)는 수집기를 만들 때 정한다.
 | 테이블 | 컬럼 | 기본값 |
@@ -451,7 +453,8 @@ erDiagram
 | `weekly_farm_info` | content_no(농사로 글 번호 `cntntsNo`), title(예: 주간농사정보 제 47호 (2026.11.23~11.29.)), week_start, week_end(제목의 기간, 한국 날짜. 못 읽으면 NULL), registered_on(농사로 등록일), pdf_url(PDF 원문 주소), summary(JSON: PDF '요약' 쪽을 분야별로 자른 `[{"section": "과수", "items": ["(과원 정비) ..."]}]`, 못 읽으면 `[]`), collected_at(UTC) | 호 하나 = 1행. UK(content_no) `uk_weekly_farm_info`. 농사로 주간농사정보(weekFarmInfo)는 본문 없이 첨부(hwpx·pdf)만 줘서, PDF의 요약 쪽만 pypdf로 읽는다. 분야는 농업정보·벼·밭작물·채소·과수·화훼·특작·축산·양봉 순서로 고정. 품목별로 나뉘지 않는다. 작성자 실명(`writerNm`)과 본문(담당자 이름·전화가 있다)은 저장하지 않는다. `manage.py collect_weekly_farm_info`가 최근 호를 UPSERT (키는 `NONGSARO_WEEKFARM_KEY`). compose의 `weekly-farm-collector`가 하루 한 번 실행한다(실패하면 1시간 뒤 재시도). (`farming` 앱) | REQ-RAG-008, REQ-COL-006 |
 | `my_farm` | user_id, item_id, stage(`PREPARE` 준비 중: 아직 심지 않음 · `GROWING` 재배 중 · `SELLING` 판매 중: 수확했거나 저장해 두고 팔 것이 있음), expected_volume_kg(예상 수확량 또는 팔 물량 kg, decimal 12,1, NULL 허용), created_at, updated_at(UTC) | 내 농사 1건 = 회원이 실제로 키우는 품목 하나. UK(user_id, item_id) `uk_my_farm`. 회원당 최대 5개(API가 막는다). 관심 품목(`user_interest_item`)은 가격을 보려는 품목이라 따로 둔다. stage 기본값 `GROWING`. user CASCADE, item PROTECT. **구현됨** (`agent` 앱) | REQ-AGT-001, 002 |
 | `daily_brief` | farm_id, brief_date(한국 날짜), status(`OK` 에이전트가 만듦 · `FALLBACK` LLM 실패로 도구 결과만으로 만듦), summary(한 줄 요약. 새로 할 일이 없으면 그 안내 문장, varchar 300), trigger(`DAILY` 아침 배치(`brief-maker` 서비스, 새 가격 예측이 나와 다시 만든 것 포함) · `WARNING` 특보로 다시 만듦 · `MANUAL` 회원이 홈에서 처음 만듦), model, input_tokens, output_tokens, tool_calls(도구를 부른 횟수), created_at, updated_at(UTC) | 내 농사 1건의 하루치 "오늘 할 일" 묶음. UK(farm_id, brief_date) `uk_daily_brief`: 같은 날 다시 만들면 이 행을 고쳐 쓴다(멱등). 토큰·도구 호출 수는 비용 집계용(REQ-NFR-008). farm CASCADE | REQ-AGT-003, 005 |
-| `daily_todo` | brief_id, position(보여 줄 순서, 1부터), title(할 일, varchar 100), reason(이유, varchar 500), sources(JSON 목록: `{title, source_label, url, source_type}`. 이 할 일이 나온 근거), done_at(체크한 시각 UTC. NULL = 안 끝냄), created_at(UTC) | 할 일 1건. 하루 최대 5건. 근거가 없는 할 일은 저장하지 않는다. 특보로 다시 만들 때 체크한 행(done_at 있음)은 그대로 두고 나머지만 바꾼다. brief CASCADE | REQ-AGT-003, 004 |
+| `daily_todo` | brief_id, position(보여 줄 순서, 1부터), title(할 일, varchar 100), reason(이유, varchar 500), sources(JSON 목록: `{title, source_label, url, source_type}`. 이 할 일이 나온 근거), done_at(체크한 시각 UTC. NULL = 안 끝냄. state가 `DONE`일 때만 값이 있다), state(`OPEN` 아직 · `DONE` 끝냄 · `SKIPPED` 건너뜀 · `POSTPONED` 회원이 내일로 미룸, 기본 `OPEN`), carried_from_id(넘어온 전날 할 일, NULL 허용, UNIQUE: 한 할 일은 한 번만 넘어간다), carry_count(넘어온 횟수, 0 = 오늘 새로 만든 일), created_at(UTC) | 할 일 1건. 하루 최대 5건. 근거가 없는 할 일은 저장하지 않는다. 같은 날 다시 만들 때 `state=OPEN`이고 `carry_count=0`인 행만 지우고 새로 만든다(체크·건너뜀·미룸·넘어온 행은 그대로). 이월 규칙은 REQ-AGT-010 (2026-12-21: state·carried_from_id·carry_count 추가, 이미 체크한 행은 마이그레이션에서 `DONE`으로 맞춤). brief CASCADE, carried_from SET_NULL | REQ-AGT-003, 004, 010 |
+| `farm_log` | farm_id, log_date(한 날, 한국 날짜), task_key(작업 이름: 농작업일정의 작업 이름 → 작업 묶음(시비·전정 등) → `기타` 순으로 맞춘 값, varchar 50), text(할 일 제목, varchar 100), result(`DONE` 했음 · `SKIPPED` 건너뜀), source(`AUTO` 할 일 체크 · `USER` 회원이 직접 씀(화면 없음)), todo_id(이 기록을 만든 할 일, NULL 허용, UNIQUE), created_at(UTC) | 농사 일지 1건 (2026-12-21 추가). 할 일을 끝냄·건너뜀으로 바꾸면 남고, 되돌리면 지운다. 오늘 할 일 에이전트가 최근 14일치를 읽는다. 인덱스 `idx_farm_log_date`(farm_id, log_date). farm CASCADE, todo SET_NULL(할 일이 지워져도 기록은 남는다) | REQ-AGT-004, 010 |
 | `price_alert` (선택) | user_id, item_id, market_id, target_price, is_active, notified_at | | REQ-ALT-007 |
 
 ---

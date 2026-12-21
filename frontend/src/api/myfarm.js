@@ -38,7 +38,7 @@ export async function fetchRoadmap(id) {
 
 /**
  * 오늘 할 일 GET /api/briefs/today (REQ-AGT-003). 저장된 것만 읽는다.
- * 반환: { data: [{ farm, brief: { date, status, summary, created_at, todos: [{ id, title, reason, sources, done, done_at }] } | null }],
+ * 반환: { data: [{ farm, brief: { date, status, summary, created_at, todos: [{ id, title, reason, sources, done, done_at, state, carry_count, prompt }] } | null }],
  *        meta: { today, disclaimer } }
  */
 export async function fetchTodayBriefs() {
@@ -55,6 +55,15 @@ export async function createBrief(farmId) {
 /** 할 일 체크·체크 취소 PATCH /api/todos/{id} (REQ-AGT-004) */
 export async function setTodoDone(id, done) {
   const res = await http.patch(`/todos/${id}`, { done })
+  return res.data.data
+}
+
+/**
+ * 할 일 상태 바꾸기 PATCH /api/todos/{id} (REQ-AGT-010). state: OPEN · DONE · SKIPPED(건너뜀) · POSTPONED(내일로 미룸).
+ * 끝냄·건너뜀은 농사 일지에 남는다. 반환: 할 일 한 건 { id, ..., state, carry_count, prompt }
+ */
+export async function setTodoState(id, state) {
+  const res = await http.patch(`/todos/${id}`, { state })
   return res.data.data
 }
 

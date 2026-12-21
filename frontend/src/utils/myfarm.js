@@ -28,11 +28,22 @@ export function canRecommend(farm) {
   return !!farm && farm.is_forecast && farm.stage === 'SELLING'
 }
 
-/** 오늘 할 일 진행 문구: "3개 중 1개 끝냄". 할 일이 없으면 빈 글자 */
+/** 오늘 할 일 진행 문구: "3개 중 1개 끝냄". 건너뛰거나 내일로 미룬 일은 세지 않는다. 셀 일이 없으면 빈 글자 */
 export function todoProgress(todos) {
-  if (!todos.length) return ''
-  const done = todos.filter((t) => t.done).length
-  return done === todos.length ? `${todos.length}개 모두 끝냄` : `${todos.length}개 중 ${done}개 끝냄`
+  const active = todos.filter((t) => !SET_ASIDE.includes(t.state))
+  if (!active.length) return ''
+  const done = active.filter((t) => t.done).length
+  return done === active.length ? `${active.length}개 모두 끝냄` : `${active.length}개 중 ${done}개 끝냄`
+}
+
+// 오늘 할 일에서 비켜 둔 상태 (docs/api.md 2.11 todos.state)
+const SET_ASIDE = ['SKIPPED', 'POSTPONED']
+export const STATE_LABELS = { SKIPPED: '건너뜀', POSTPONED: '내일로 미룸' }
+
+/** 넘어온 할 일 표시: "어제부터" · "3일째" (carry_count = 넘어온 횟수). 오늘 새로 만든 일이면 빈 글자 */
+export function carryText(count) {
+  if (!count) return ''
+  return count === 1 ? '어제부터' : `${count + 1}일째`
 }
 
 /** 근거 표시용: 같은 출처 이름은 한 번만. 링크가 있는 것을 먼저 쓴다 */

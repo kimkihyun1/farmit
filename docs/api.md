@@ -1121,12 +1121,16 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
         "todos": [
           { "id": 31, "title": "나무 밑동을 짚이나 보온재로 싸 주세요", "reason": "내일 최저 기온이 -8도로 예보됐습니다.",
             "sources": [ {"title": "경상북도 안동시 날씨와 3일 예보", "source_label": "기상청 초단기실황·단기예보", "url": "", "source_type": "weather"} ],
-            "done": false, "done_at": null } ] } } ],
+            "done": false, "done_at": null, "state": "OPEN", "carry_count": 0, "prompt": null } ] } } ],
   "meta": { "today": "2026-12-14", "disclaimer": "…참고 정보입니다…" } }
 ```
 - `brief`: 아직 만들어지지 않았으면 `null` (아침 배치 전, 오늘 등록한 내 농사). 이때 화면은 아래 `POST`로 한 번 만든다.
 - `status`: `OK`(에이전트가 만듦) · `FALLBACK`(LLM 호출이 실패해 도구 결과만으로 만든 기본 할 일).
-- `todos`: 최대 5개, 보여 줄 순서대로. 새로 할 일이 없으면 `[]`이고 `summary`에 안내 문장이 온다.
+- `todos`: 최대 5개, 보여 줄 순서대로. 새로 할 일이 없으면 `[]`이고 `summary`에 안내 문장이 온다. 지난날에서 넘어온 일이 맨 앞에 온다 (REQ-AGT-010).
+- `state`: `OPEN` 아직 · `DONE` 끝냄 · `SKIPPED` 건너뜀 · `POSTPONED` 내일로 미룸. `done`은 `state == "DONE"`과 같다 (예전 화면 호환).
+- `carry_count`: 넘어온 횟수. `0`이면 오늘 새로 만든 일, `1`이면 어제부터.
+- `prompt`: 화면이 물어볼 것. `null` · `ASK_DONE`(처음 넘어온 일: "어제 하셨나요?") · `CONFIRM`(두 번 이상 넘어온 일: "미룰까요 / 건너뛸까요?"). 회원이 미룸을 고른 일은 다시 묻지 않는다(`null`).
+- 넘기는 규칙(서버, LLM 없음): 가장 최근 지난 날의 `OPEN`·`POSTPONED` 할 일을 오늘로 복사한다. 한 할 일은 한 번만 넘어간다. `OPEN`인 채로 세 번 넘어온 일은 더 넘기지 않는다. LLM이 실패해 `FALLBACK`이어도 넘어온 일은 들어간다.
 - `sources`: 이 할 일이 나온 근거. `source_type`은 `farm_schedule`·`weekly_farm_info`·`weather`·`alert`·`price_fact`·`recommendation`. 근거가 없는 할 일은 없다.
 - 약제 사용량은 채팅과 같이 `[사용량: 등록 기준 확인]`으로 바뀌어 온다 (REQ-CHT-005).
 
@@ -1134,12 +1138,15 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 오늘 것이 없을 때만 에이전트를 돌려 만든다(수 초 걸린다). 이미 있으면 다시 만들지 않고 그대로 돌려준다 (비용 보호: 내 농사 하나에 하루 한 번).
 **201**(새로 만듦) 또는 **200**(이미 있음) `data` = 위 `brief` 모양. **오류**: `404 NOT_FOUND`
 
-#### `PATCH /api/todos/{id}` — 할 일 체크 (REQ-AGT-004)
+#### `PATCH /api/todos/{id}` — 할 일 체크·건너뜀·미룸 (REQ-AGT-004, 010)
 | 본문 | 필수 | 설명 |
 |---|---|---|
-| `done` | O | `true` 끝냄 · `false` 체크 취소 |
+| `state` | 둘 중 하나 | `DONE` 끝냄 · `OPEN` 되돌리기 · `SKIPPED` 건너뜀 · `POSTPONED` 내일로 미룸 (2026-12-21 추가) |
+| `done` | 둘 중 하나 | 예전 방식. `true` = `DONE`, `false` = `OPEN`. `state`가 있으면 `state`를 따른다 |
 
-**200** `data` = 할 일 한 건(`todos`의 원소 모양). 남의 할 일은 `404`. **오류**: `400 VALIDATION_ERROR`, `404 NOT_FOUND`
+- `DONE`·`SKIPPED`로 바꾸면 농사 일지(`farm_log`, source `AUTO`)에 오늘 날짜로 남고, `OPEN`·`POSTPONED`로 바꾸면 그 일지를 지운다. 같은 값으로 다시 보내도 일지는 한 건이다.
+
+**200** `data` = 할 일 한 건(`todos`의 원소 모양). 남의 할 일은 `404`. **오류**: `400 VALIDATION_ERROR`(둘 다 없음, 없는 `state`), `404 NOT_FOUND`
 
 #### `POST /api/todos/{id}/explain` — 할 일 방법 설명 (REQ-AGT-006)
 할 일을 누르면 그 일을 **어떻게 하는지** 재배 자료(RAG)에서 찾아 쉬운 말로 설명한다. 본문 없음. 남의 할 일은 `404`. **200**

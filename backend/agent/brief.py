@@ -3,7 +3,8 @@
 흐름: 도구 호출 반복(rag.llm.run_tools) → JSON 답 → 근거 없는 항목 제거 → 약제 사용량 치환 → 저장
 - LLM이 부른 도구의 근거마다 번호를 붙여 두고, 할 일은 그 번호를 대야 한다. 번호가 없거나 틀린 할 일은 버린다
 - LLM 호출이 실패하거나 답 형식이 틀리면 도구 결과만으로 기본 할 일을 만든다 (status FALLBACK). 홈이 비지 않게 하려는 것
-- 같은 날 다시 만들면 같은 행을 고쳐 쓴다. 체크한 할 일은 그대로 두고 나머지만 바꾼다
+- 같은 날 다시 만들면 같은 행을 고쳐 쓴다. 체크·건너뜀·미룸·넘어온 할 일은 그대로 두고 오늘 새로 만든 나머지만 바꾼다
+- 지난날 못 한 일은 LLM과 상관없이 오늘로 넘긴다 (farmlog.to_carry). LLM이 실패해도 넘어온 일은 홈에 나온다
 """
 import json
 import logging
@@ -19,7 +20,7 @@ from rag import llm
 from rag.dose_filter import mask_text
 from rag.retrieve import format_evidence
 
-from . import roadmap, tools
+from . import farmlog, roadmap, tools
 from .models import DailyBrief, DailyTodo, MyFarm
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,8 @@ SYSTEM = """당신은 농사를 막 시작한 농업인을 돕는 '팜잇'의 �
 - 자료에 없는 숫자·날짜·시장 이름을 만들지 않습니다. 숫자는 자료에 적힌 그대로 씁니다.
 - 농약·비료의 사용량(희석 배수, 양)은 쓰지 않습니다.
 - 지금 단계와 맞지 않는 일은 넣지 않습니다 (판매 중이 아니면 판매 시기, 준비 중이면 수확 등).
-- 어제 끝낸 일은 다시 넣지 않습니다. 어제 못 끝낸 일은 오늘도 필요하면 넣습니다.
+- '오늘로 넘어온 일'은 이미 목록에 있으니 다시 넣지 않습니다.
+- '최근 농사 일지'에서 했음인 일은 다시 넣지 않고, 건너뜀인 일도 다시 권하지 않습니다. 끝낸 일의 다음 단계 작업이 자료에 있으면 그 일을 고려합니다.
 - 자료가 오래됐으면(가격 기준 주가 지났을 때 등) 이유에 그 사실을 적습니다.
 - 할 일이 없으면 todos를 빈 목록으로 두고 summary에 그렇게 적습니다. 억지로 만들지 않습니다.
 
@@ -60,28 +62,19 @@ def tool_defs():
             for name, (desc, _) in tools.TOOLS.items()]
 
 
-def _yesterday(farm, today):
-    """가장 최근 지난 날의 할 일 → (끝낸 일 제목들, 못 끝낸 일 제목들)."""
-    prev = DailyBrief.objects.filter(farm=farm, brief_date__lt=today).order_by('-brief_date').first()
-    if prev is None:
-        return [], []
-    rows = list(prev.todos.all())
-    return [t.title for t in rows if t.done_at], [t.title for t in rows if not t.done_at]
-
-
 def question(farm, today):
     """LLM에 보낼 사용자 메시지. 날짜처럼 바뀌는 값은 시스템 프롬프트가 아니라 여기에 넣는다 (캐시 유지)."""
     profile = getattr(farm.user, 'userprofile', None)
-    done, undone = _yesterday(farm, today)
     lines = [f'오늘: {today.isoformat()} ({tools.WEEKDAYS[today.weekday()]}요일)',
              f'품목: {farm.item.name}',
              f'단계: {STAGE_LABEL[farm.stage]}',
              f'예상 수확량·팔 물량: {farm.expected_volume_kg}kg' if farm.expected_volume_kg else '예상 수확량·팔 물량: 모름',
              f'지역: {profile.sido} {profile.sigungu}' if profile else '지역: 모름']
-    if done:
-        lines.append('어제 끝낸 일: ' + ' / '.join(done))
-    if undone:
-        lines.append('어제 못 끝낸 일: ' + ' / '.join(undone))
+    log = farmlog.recent_lines(farm, today)
+    lines += [f'최근 농사 일지 ({farmlog.LOG_DAYS}일, 새것부터):', *log] if log else ['최근 농사 일지: 기록 없음']
+    carried = farmlog.carried_titles(farm, today)
+    if carried:
+        lines.append('오늘로 넘어온 일 (이미 목록에 있음): ' + ' / '.join(carried))
     return '\n'.join(lines)
 
 
@@ -203,7 +196,8 @@ def run_daily(today, fresh_after, now, force=False):
 
 
 def generate(farm, today, trigger):
-    """오늘 할 일을 만들어 저장하고 DailyBrief를 돌려준다. 같은 날 다시 부르면 체크한 일은 두고 나머지를 바꾼다."""
+    """오늘 할 일을 만들어 저장하고 DailyBrief를 돌려준다. 순서: 남겨 둘 일 → 지난날에서 넘어온 일 → 새 할 일 (최대 5개).
+    같은 날 다시 부르면 체크·건너뜀·미룸·넘어온 일은 두고 오늘 새로 만든 아직인 일만 바꾼다."""
     result = run_agent(farm, today)
     if result:
         summary, todos, usage = result
@@ -214,11 +208,18 @@ def generate(farm, today, trigger):
     with transaction.atomic():
         brief, _ = DailyBrief.objects.update_or_create(
             farm=farm, brief_date=today, defaults={'status': status, 'summary': summary, 'trigger': trigger, **usage})
-        brief.todos.filter(done_at__isnull=True).delete()
+        brief.todos.filter(state='OPEN', carry_count=0).delete()
         kept = list(brief.todos.all())
         titles = {t.title for t in kept}
-        fresh = [t for t in todos if t['title'] not in titles][:MAX_TODOS - len(kept)]
-        DailyTodo.objects.bulk_create([DailyTodo(brief=brief, position=len(kept) + i, **t) for i, t in enumerate(fresh, 1)])
-    logger.info('brief farm=%s date=%s status=%s trigger=%s todos=%s tool_calls=%s in=%s out=%s', farm.id, today, status,
-                trigger, len(kept) + len(fresh), usage['tool_calls'], usage['input_tokens'], usage['output_tokens'])
+        carried = []
+        for t in farmlog.to_carry(farm, today):
+            if t.title not in titles and len(kept) + len(carried) < MAX_TODOS:
+                carried.append(farmlog.carried_copy(t, brief, len(kept) + len(carried) + 1))
+                titles.add(t.title)
+        start = len(kept) + len(carried)
+        fresh = [t for t in todos if t['title'] not in titles][:MAX_TODOS - start]
+        DailyTodo.objects.bulk_create(carried + [DailyTodo(brief=brief, position=start + i, **t)
+                                                 for i, t in enumerate(fresh, 1)])
+    logger.info('brief farm=%s date=%s status=%s trigger=%s todos=%s carried=%s tool_calls=%s in=%s out=%s', farm.id, today,
+                status, trigger, start + len(fresh), len(carried), usage['tool_calls'], usage['input_tokens'], usage['output_tokens'])
     return brief

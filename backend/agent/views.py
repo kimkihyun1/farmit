@@ -25,6 +25,7 @@ from rag.llm import LlmError
 from rag.store import StoreUnavailable
 
 from . import brief
+from . import farmlog
 from . import explain as ex
 from . import roadmap as rm
 from .models import DailyBrief, DailyTodo, MyFarm
@@ -128,12 +129,14 @@ def farm_roadmap(request, farm_id):
 
 def todo_data(todo):
     return {'id': todo.id, 'title': todo.title, 'reason': todo.reason, 'sources': todo.sources,
-            'done': todo.done_at is not None, 'done_at': _kst_iso(todo.done_at) if todo.done_at else None}
+            'done': todo.done_at is not None, 'done_at': _kst_iso(todo.done_at) if todo.done_at else None,
+            'state': todo.state, 'carry_count': todo.carry_count, 'prompt': farmlog.prompt(todo)}
 
 
 def brief_data(b):
     return {'date': b.brief_date.isoformat(), 'status': b.status, 'summary': b.summary,
-            'created_at': _kst_iso(b.created_at), 'todos': [todo_data(t) for t in b.todos.all()]}
+            'created_at': _kst_iso(b.created_at),
+            'todos': [todo_data(t) for t in b.todos.select_related('carried_from')]}
 
 
 @api_view(['GET'])
@@ -164,22 +167,31 @@ def farm_brief(request, farm_id):
 
 
 class TodoSerializer(serializers.Serializer):
-    done = serializers.BooleanField()
+    # done(true/false)은 예전 방식이라 그대로 받는다. state가 있으면 state를 따른다
+    done = serializers.BooleanField(required=False)
+    state = serializers.ChoiceField(choices=[s for s, _ in DailyTodo.STATES], required=False)
+
+    def validate(self, attrs):
+        if 'state' not in attrs and 'done' not in attrs:
+            raise serializers.ValidationError({'state': ['done 또는 state가 필요합니다.']})
+        return attrs
 
 
 @api_view(['PATCH'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def todo_detail(request, todo_id):
-    todo = DailyTodo.objects.filter(pk=todo_id, brief__farm__user=request.user).first()
+    """할 일 체크·건너뜀·내일로 미룸. 끝냄·건너뜀은 농사 일지에 남고, 되돌리면 지운다 (farmlog.set_state)."""
+    todo = (DailyTodo.objects.select_related('brief__farm__item', 'carried_from')
+            .filter(pk=todo_id, brief__farm__user=request.user).first())
     if todo is None:
         return error(404, 'NOT_FOUND', '없는 할 일입니다.')
     s = TodoSerializer(data=request.data)
     if not s.is_valid():
         return _bad(s.errors)
-    if s.validated_data['done'] != (todo.done_at is not None):
-        todo.done_at = timezone.now() if s.validated_data['done'] else None
-        todo.save(update_fields=['done_at'])
+    v = s.validated_data
+    state = v.get('state') or ('DONE' if v['done'] else 'OPEN')
+    farmlog.set_state(todo, state, timezone.now(), _today_kst())
     return ok(todo_data(todo))
 
 

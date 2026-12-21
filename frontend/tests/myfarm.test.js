@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STAGES, aheadText, canRecommend, farmBody, sourceLabels, todoProgress } from '@/utils/myfarm'
+import { STAGES, aheadText, canRecommend, carryText, farmBody, sourceLabels, todoProgress } from '@/utils/myfarm'
 
 describe('내 농사 (SCR-019)', () => {
   it('남은 칸 수를 한 달 미만은 일, 그 뒤는 개월로 바꾼다', () => {
@@ -33,6 +33,17 @@ describe('오늘 할 일 문구', () => {
     expect(todoProgress([])).toBe('')
     expect(todoProgress([{ done: true }, { done: false }, { done: false }])).toBe('3개 중 1개 끝냄')
     expect(todoProgress([{ done: true }, { done: true }])).toBe('2개 모두 끝냄')
+    // 건너뛰거나 미룬 일은 세지 않는다
+    expect(todoProgress([{ done: true }, { done: false, state: 'SKIPPED' }, { done: false, state: 'POSTPONED' }])).toBe(
+      '1개 모두 끝냄',
+    )
+    expect(todoProgress([{ done: false, state: 'SKIPPED' }])).toBe('')
+  })
+
+  it('넘어온 할 일 표시', () => {
+    expect(carryText(0)).toBe('')
+    expect(carryText(1)).toBe('어제부터')
+    expect(carryText(2)).toBe('3일째')
   })
 
   it('근거는 출처 이름마다 한 번, 링크 있는 것을 쓴다', () => {

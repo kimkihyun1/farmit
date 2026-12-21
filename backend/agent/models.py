@@ -59,6 +59,8 @@ class DailyBrief(models.Model):
 
 # 할 일 1건 (erd.md 3절, REQ-AGT-003, 004)
 class DailyTodo(models.Model):
+    STATES = [('OPEN', '아직'), ('DONE', '끝냄'), ('SKIPPED', '건너뜀'), ('POSTPONED', '내일로 미룸')]
+
     # brief: 하루치 묶음 FK. 묶음을 지우면 함께 삭제된다 (DB 컬럼은 brief_id)
     brief = models.ForeignKey(DailyBrief, on_delete=models.CASCADE, related_name='todos')
     # position: 보여 줄 순서 (1부터)
@@ -69,11 +71,44 @@ class DailyTodo(models.Model):
     reason = models.CharField(max_length=500)
     # sources: 이 할 일이 나온 근거 목록 [{title, source_label, url, source_type}]. 비어 있는 할 일은 저장하지 않는다
     sources = models.JSONField(default=list)
-    # done_at: 체크한 시각 (UTC). 비어 있으면 안 끝냄
+    # done_at: 체크한 시각 (UTC). 비어 있으면 안 끝냄. state가 DONE일 때만 값이 있다
     done_at = models.DateTimeField(null=True, blank=True)
+    # state: OPEN 아직 · DONE 끝냄 · SKIPPED 건너뜀(다시 넘기지 않음) · POSTPONED 회원이 내일로 미룸 (2026-12-21 추가)
+    state = models.CharField(max_length=10, choices=STATES, default='OPEN')
+    # carried_from: 이 할 일이 넘어온 전날 할 일. 한 할 일은 한 번만 넘어간다 (OneToOne → 다시 만들어도 두 번 넘기지 않는다)
+    carried_from = models.OneToOneField('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='carried_to')
+    # carry_count: 몇 번 넘어왔나. 0 = 오늘 새로 만든 일
+    carry_count = models.PositiveSmallIntegerField(default=0)
     # created_at: UTC
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = 'daily_todo'
         ordering = ['position', 'id']
+
+
+# 농사 일지 1건: 한 일·건너뛴 일 (erd.md 3절, 2026-12-21 추가). 할 일 체크가 곧 일지 기록이다
+class FarmLog(models.Model):
+    RESULTS = [('DONE', '했음'), ('SKIPPED', '건너뜀')]
+    SOURCES = [('AUTO', '할 일 체크'), ('USER', '회원이 직접 씀')]
+
+    # farm: 내 농사 FK. 내 농사를 지우면 함께 삭제된다
+    farm = models.ForeignKey(MyFarm, on_delete=models.CASCADE)
+    # log_date: 한 날 (한국 날짜)
+    log_date = models.DateField()
+    # task_key: 작업 이름을 맞춘 값. 농작업일정의 작업 이름 → 작업 묶음(시비·전정 등) → '기타' 순으로 찾는다
+    task_key = models.CharField(max_length=50)
+    # text: 무엇을 했나 (할 일 제목)
+    text = models.CharField(max_length=100)
+    # result: 했음 / 건너뜀
+    result = models.CharField(max_length=10, choices=RESULTS)
+    # source: AUTO = 할 일 체크로 남김, USER = 회원이 직접 씀(아직 화면 없음)
+    source = models.CharField(max_length=10, choices=SOURCES, default='AUTO')
+    # todo: 이 기록을 만든 할 일. 체크를 취소하면 기록을 지운다. 할 일이 지워져도 기록은 남는다
+    todo = models.OneToOneField(DailyTodo, on_delete=models.SET_NULL, null=True, blank=True, related_name='log')
+    # created_at: UTC
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'farm_log'
+        indexes = [models.Index(fields=['farm', 'log_date'], name='idx_farm_log_date')]
