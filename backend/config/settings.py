@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'chat',
     'farming',
     'agent',
+    'community',
 ]
 
 MIDDLEWARE = [

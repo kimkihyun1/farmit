@@ -16,4 +16,5 @@ urlpatterns = [
     path('api/farming/', include('farming.urls')),
     path('api/weather/', include('weather.urls')),
     path('api/', include('agent.urls')),
+    path('api/', include('community.urls')),
 ]

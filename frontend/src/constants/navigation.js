@@ -1,7 +1,8 @@
-// 공통 메뉴 (docs/screens.md 1절). 사용자가 하려는 일 기준으로 5개 묶음, 묶음마다 화면을 둔다.
+// 공통 메뉴 (docs/screens.md 1절). 사용자가 하려는 일 기준으로 6개 묶음, 묶음마다 화면을 둔다.
 // 옆 메뉴(PC), 하단 탭 바(모바일), 묶음 안 탭(모바일)이 모두 이 목록 하나를 읽는다 → 메뉴를 바꿀 때는 여기만 고친다.
 // pages[].name = 라우트 이름. 회원 전용 여부는 라우트 meta.requiresAuth에서 읽는다 (router/index.js).
 // pages[].also = 그 화면에 딸린 화면의 라우트 이름 (예: 알림 상세는 알림에 속한다).
+// tabLabel = 모바일 하단 탭 이름. 없으면 묶음의 첫 화면 이름을 쓴다 (커뮤니티는 첫 화면 '자유'보다 묶음 이름이 알기 쉽다).
 export const SECTIONS = [
   {
     key: 'today',
@@ -47,6 +48,20 @@ export const SECTIONS = [
     pages: [
       { name: 'chat', label: 'AI 챗봇' },
       { name: 'search', label: '검색' },
+    ],
+  },
+  {
+    key: 'community',
+    label: '커뮤니티',
+    tabLabel: '커뮤니티',
+    icon: 'people',
+    pages: [
+      { name: 'community-free', label: '자유', also: ['community-free-post', 'community-free-write', 'community-free-edit'] },
+      {
+        name: 'community-suggest',
+        label: '건의사항',
+        also: ['community-suggest-post', 'community-suggest-write', 'community-suggest-edit'],
+      },
     ],
   },
 ]

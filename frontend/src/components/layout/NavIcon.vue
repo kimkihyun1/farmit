@@ -1,5 +1,5 @@
 <script setup>
-// 메뉴 아이콘 (선 아이콘, 24×24). name: home · chart · tag · sprout · bell · chat
+// 메뉴 아이콘 (선 아이콘, 24×24). name: home · chart · tag · sprout · bell · chat · people
 defineProps({ name: { type: String, required: true } })
 </script>
 
@@ -28,6 +28,12 @@ defineProps({ name: { type: String, required: true } })
     </template>
     <template v-else-if="name === 'chat'">
       <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+    </template>
+    <template v-else-if="name === 'people'">
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+      <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
+      <path d="M18 14.2a6.5 6.5 0 0 1 3.5 5.8" />
     </template>
   </svg>
 </template>

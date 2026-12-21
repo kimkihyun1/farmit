@@ -42,6 +42,9 @@ erDiagram
   item ||--o{ my_farm : ""
   my_farm ||--o{ daily_brief : ""
   daily_brief ||--o{ daily_todo : ""
+  auth_user ||--o{ community_post : ""
+  auth_user ||--o{ community_comment : ""
+  community_post ||--o{ community_comment : ""
 
   market ||--o{ settle_price : ""
   market ||--o{ auction_trade : ""
@@ -73,6 +76,7 @@ erDiagram
 | 채팅 | `chat_session`, `chat_message` | 4주차 |
 | 재배 | `farm_schedule` | 4주차 (구현됨, `farming` 앱) |
 | 내 농사 도우미 | `my_farm`, `daily_brief`, `daily_todo` | 12월 2~3주 (`agent` 앱, 2026-12-11 추가) |
+| 커뮤니티 | `community_post`, `community_comment` | 12월 3주 (`community` 앱, 2026-12-21 추가) |
 | 선택 | `price_alert` | 12월 1주 |
 
 ---
@@ -452,6 +456,8 @@ erDiagram
 | `my_farm` | user_id, item_id, stage(`PREPARE` 준비 중: 아직 심지 않음 · `GROWING` 재배 중 · `SELLING` 판매 중: 수확했거나 저장해 두고 팔 것이 있음), expected_volume_kg(예상 수확량 또는 팔 물량 kg, decimal 12,1, NULL 허용), created_at, updated_at(UTC) | 내 농사 1건 = 회원이 실제로 키우는 품목 하나. UK(user_id, item_id) `uk_my_farm`. 회원당 최대 5개(API가 막는다). 관심 품목(`user_interest_item`)은 가격을 보려는 품목이라 따로 둔다. stage 기본값 `GROWING`. user CASCADE, item PROTECT. **구현됨** (`agent` 앱) | REQ-AGT-001, 002 |
 | `daily_brief` | farm_id, brief_date(한국 날짜), status(`OK` 에이전트가 만듦 · `FALLBACK` LLM 실패로 도구 결과만으로 만듦), summary(한 줄 요약. 새로 할 일이 없으면 그 안내 문장, varchar 300), trigger(`DAILY` 아침 배치(`brief-maker` 서비스, 새 가격 예측이 나와 다시 만든 것 포함) · `WARNING` 특보로 다시 만듦 · `MANUAL` 회원이 홈에서 처음 만듦), model, input_tokens, output_tokens, tool_calls(도구를 부른 횟수), created_at, updated_at(UTC) | 내 농사 1건의 하루치 "오늘 할 일" 묶음. UK(farm_id, brief_date) `uk_daily_brief`: 같은 날 다시 만들면 이 행을 고쳐 쓴다(멱등). 토큰·도구 호출 수는 비용 집계용(REQ-NFR-008). farm CASCADE | REQ-AGT-003, 005 |
 | `daily_todo` | brief_id, position(보여 줄 순서, 1부터), title(할 일, varchar 100), reason(이유, varchar 500), sources(JSON 목록: `{title, source_label, url, source_type}`. 이 할 일이 나온 근거), done_at(체크한 시각 UTC. NULL = 안 끝냄), created_at(UTC) | 할 일 1건. 하루 최대 5건. 근거가 없는 할 일은 저장하지 않는다. 특보로 다시 만들 때 체크한 행(done_at 있음)은 그대로 두고 나머지만 바꾼다. brief CASCADE | REQ-AGT-003, 004 |
+| `community_post` | board(`FREE` 자유 · `SUGGEST` 건의사항), user_id, title(varchar 100), content(text, 최대 5,000자는 API가 막는다), status(건의사항 처리 상태 `RECEIVED` 접수 · `REVIEWING` 검토 중 · `DONE` 반영 · `HOLD` 보류, 자유 글은 NULL), answer(관리자 답변 text, NULL 허용), answered_at(UTC, NULL 허용), created_at, updated_at(UTC) | 커뮤니티 글 1건. 인덱스 `ix_community_post_board`(board, created_at). user CASCADE(탈퇴하면 글도 지운다, REQ-USR-004). 2026-12-21 추가. **구현됨** (`community` 앱) | REQ-COM-001, 002, 004 |
+| `community_comment` | post_id, user_id, content(varchar 1000), created_at(UTC) | 댓글 1건. 인덱스 `ix_community_comment_post`(post_id, created_at). post CASCADE, user CASCADE. 2026-12-21 추가. **구현됨** (`community` 앱) | REQ-COM-003 |
 | `price_alert` (선택) | user_id, item_id, market_id, target_price, is_active, notified_at | | REQ-ALT-007 |
 
 ---
