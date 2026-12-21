@@ -7,6 +7,8 @@
   · 넘어온 일을 처음 보여 줄 때는 "어제 하셨나요?"를 묻는다 (체크 안 함 ≠ 안 함, 깜빡했을 수 있다)
   · 두 번 넘어오면 "미룰까요 / 건너뛸까요"를 묻는다
   · 세 번 넘어와도 손대지 않은 일은 더 넘기지 않는다 (회원이 미룸을 고른 일은 계속 넘긴다)
+  · 제목에 날짜가 박힌 일("12월 7주 판매 계획", "내일 비 오기 전에 …")은 그날 할 일이라 넘기지 않는다.
+    권장 시기를 아는 주간 계획이 생기기 전까지 쓰는 규칙이다. 회원이 미룸을 고른 일은 날짜가 있어도 넘긴다
 """
 import re
 from datetime import timedelta
@@ -22,6 +24,8 @@ LOG_LINES = 20       # 일지 줄 수 상한 (질문이 길어지지 않게)
 CONFIRM_AT = 2       # 이만큼 넘어온 일은 미룰지 건너뛸지 묻는다
 MAX_CARRY = 3        # 이만큼 넘어와도 손대지 않은 일은 더 넘기지 않는다
 OTHER = '기타'
+# 그날·그 주에 묶인 할 일: "12월 7주", "12월 7일 주", "12월 20일", 오늘·내일·모레·이번 주
+DATED = re.compile(r'\d{1,2}\s*월\s*\d{1,2}\s*(?:일|주)|오늘|내일|모레|이번\s*주')
 RESULT_LABEL = dict(FarmLog.RESULTS)
 
 
@@ -63,13 +67,18 @@ def set_state(todo, state, now, today):
     return todo
 
 
+def dated(title):
+    """제목에 날짜가 박혀 있으면 True (그날 할 일이라 다음 날로 넘기지 않는다)."""
+    return bool(DATED.search(title))
+
+
 def to_carry(farm, today):
     """오늘로 넘길 할 일 (가장 최근 지난 날의 것, 보여 준 순서). 이미 넘긴 일은 빼므로 여러 번 불러도 된다."""
     prev = DailyBrief.objects.filter(farm=farm, brief_date__lt=today).order_by('-brief_date').first()
     if prev is None:
         return []
     rows = prev.todos.filter(state__in=['OPEN', 'POSTPONED'], carried_to__isnull=True)
-    return [t for t in rows if t.state == 'POSTPONED' or t.carry_count < MAX_CARRY]
+    return [t for t in rows if t.state == 'POSTPONED' or (t.carry_count < MAX_CARRY and not dated(t.title))]
 
 
 def carried_copy(todo, brief, position):

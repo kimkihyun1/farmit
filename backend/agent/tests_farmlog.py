@@ -22,6 +22,13 @@ class TaskKeyTest(Base):
         self.assertEqual(farmlog.task_key('밑거름을 주세요', rows), '시비')
         self.assertEqual(farmlog.task_key('개화기 날씨를 살펴보세요', rows), '기타')     # 생육 단계는 작업이 아니다
 
+    def test_날짜가_박힌_제목(self):
+        for title in ['12월 7주 판매 계획을 세우세요', '12월 7일 주 판매 계획을 확인하세요', '12 월 20일까지 출하하세요',
+                      '오늘 관수하세요', '내일 비 오기 전에 약을 치세요', '이번 주 안에 전정하세요']:
+            self.assertTrue(farmlog.dated(title), title)
+        for title in ['다음 달 정지·전정 준비를 시작하세요', '땅이 얼기 전에 과원에 관수하세요', '지면 1m까지 감싸 주세요']:
+            self.assertFalse(farmlog.dated(title), title)
+
 
 class CarryTest(Base):
     def yesterday(self, *todos):
@@ -62,6 +69,14 @@ class CarryTest(Base):
         self.yesterday(('한 번 넘어온 일', 'OPEN', 1), ('미룬 일', 'POSTPONED', 3), ('오래된 일', 'OPEN', 3))
         self.assertEqual(self.rows(self.make()), [('한 번 넘어온 일', 'OPEN', 2, 'CONFIRM'), ('미룬 일', 'OPEN', 4, None),
                                                   ('새 일을 하세요', 'OPEN', 0, None)])
+
+    def test_날짜가_박힌_일은_넘기지_않고_미룬_일은_넘긴다(self):
+        self.yesterday(('12월 7주 판매 추천 시장에 파는 계획을 세우세요', 'OPEN', 0),
+                       ('내일 비 오기 전에 약을 치세요', 'OPEN', 0),
+                       ('12월 7일 주 판매 계획을 확인하세요', 'POSTPONED', 0),
+                       ('다음 달 전정 준비를 시작하세요', 'OPEN', 0))
+        self.assertEqual([r[0] for r in self.rows(self.make())],
+                         ['12월 7일 주 판매 계획을 확인하세요', '다음 달 전정 준비를 시작하세요', '새 일을 하세요'])
 
     def test_가장_최근_지난_날에서_넘긴다(self):
         old = DailyBrief.objects.create(farm=self.farm, brief_date=TODAY - timedelta(days=5), status='OK',
