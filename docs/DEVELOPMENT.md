@@ -308,7 +308,7 @@ git checkout master               # GitHub에서 문제 PR을 Revert 해 master�
 
 ### 자동 배포 (GitHub Actions)
 
-위 "수정한 코드 반영"의 `git pull` → `up -d --build` → 점검을 GitHub 버튼 하나로 한다 (`.github/workflows/deploy.yml`). 서버에 설치한 자체 러너(self-hosted runner)가 서버 안에서 명령을 실행하므로, 반영하는 사람에게 SSH 키가 없어도 되고 22번 방화벽에 IP를 넣지 않아도 된다.
+위 "수정한 코드 반영"의 `git pull` → `up -d --build` → 점검을 GitHub 버튼 하나로 한다 (`.github/workflows/deploy.yml`). 빌드(`build`)와 띄우기(`up -d --no-build`)는 나눠서 하고, 그 사이에 Kafka가 healthy가 될 때까지 기다린다. 빌드 부하로 Kafka 헬스체크가 잠시 실패하면 `up`이 나머지 서비스를 띄우지 않고 멈추기 때문이다 (2026-12-22). 서버에 설치한 자체 러너(self-hosted runner)가 서버 안에서 명령을 실행하므로, 반영하는 사람에게 SSH 키가 없어도 되고 22번 방화벽에 IP를 넣지 않아도 된다.
 
 **쓰는 법:** `develop` → `master` PR을 합친다 → GitHub **Actions > 배포 > Run workflow**에서 브랜치 `master`를 고르고 누른다 → 실행 로그 끝의 점검 결과가 `모두 통과`인지 본다.
 

@@ -56,9 +56,25 @@ jobs:
           git fetch "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" master
           git merge --ff-only "$GITHUB_SHA"
 
-      # 코드가 이미지 안에 있어서 --build가 있어야 반영된다. migrate는 backend가 뜰 때 돈다
-      - name: 다시 빌드해 띄우기
-        run: $DEPLOY_COMPOSE up -d --build
+      # 코드가 이미지 안에 있어서 빌드해야 반영된다. migrate는 backend가 뜰 때 돈다
+      # 빌드와 띄우기를 나눈다. 빌드 중 CPU가 차면 Kafka 헬스체크(10초 제한)가 연달아 실패해 잠시 unhealthy가 되고,
+      # 그 순간 up이 Kafka에 기대는 서비스를 띄우지 않고 실패한다 (2026-12-22 배포 실패)
+      - name: 이미지 빌드
+        run: $DEPLOY_COMPOSE build
+
+      # 빌드 부하가 끝나고 Kafka가 다시 healthy가 될 때까지. 처음 배포처럼 Kafka 컨테이너가 없으면 바로 넘어간다 (up이 띄운다)
+      - name: Kafka가 healthy가 될 때까지 기다리기 (최대 3분)
+        run: |
+          kafka=$($DEPLOY_COMPOSE ps -q kafka)
+          if [ -z "$kafka" ]; then exit 0; fi
+          for i in $(seq 1 36); do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' "$kafka")" = healthy ]; then break; fi
+            sleep 5
+          done
+
+      # 여러 서비스가 한꺼번에 뜨며 다시 부하가 생길 수 있어 실패하면 30초 뒤 한 번 더 한다
+      - name: 띄우기
+        run: $DEPLOY_COMPOSE up -d --no-build || { sleep 30; $DEPLOY_COMPOSE up -d --no-build; }
 
       - name: backend가 뜰 때까지 기다리기 (최대 3분)
         run: |
