@@ -10,6 +10,7 @@ from codes.models import Item, Market
 from codes.regions import sigungu_coords
 
 from .models import UserInterestItem, UserInterestMarket, UserProfile
+from .recovery import email_in_use, normalize_email
 from .validators import is_valid_username
 
 User = get_user_model()
@@ -25,8 +26,26 @@ def validate_item_ids(value):
     return list(dict.fromkeys(value))
 
 
+def validate_password_rules(value):
+    """비밀번호 규칙. 가입과 비밀번호 재설정이 함께 쓴다."""
+    if len(value) < 8:
+        raise serializers.ValidationError('비밀번호는 8자 이상이어야 합니다.')
+    if not re.search(r'[A-Za-z]', value) or not re.search(r'[0-9]', value):
+        raise serializers.ValidationError('비밀번호는 영문자와 숫자를 모두 포함해야 합니다.')
+    return value
+
+
+def validate_unique_email(value, user=None):
+    """이메일은 회원마다 하나. 대소문자는 구분하지 않고 소문자로 저장한다."""
+    value = normalize_email(value)
+    if email_in_use(value, exclude_user=user):
+        raise serializers.ValidationError('이미 사용 중인 이메일입니다.')
+    return value
+
+
 class SignupSerializer(serializers.Serializer):
     username = serializers.CharField()
+    email = serializers.EmailField(max_length=254)
     password = serializers.CharField(write_only=True, trim_whitespace=False)
     password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
     sido = serializers.CharField(max_length=20)
@@ -42,11 +61,10 @@ class SignupSerializer(serializers.Serializer):
         return value
 
     def validate_password(self, value):
-        if len(value) < 8:
-            raise serializers.ValidationError('비밀번호는 8자 이상이어야 합니다.')
-        if not re.search(r'[A-Za-z]', value) or not re.search(r'[0-9]', value):
-            raise serializers.ValidationError('비밀번호는 영문자와 숫자를 모두 포함해야 합니다.')
-        return value
+        return validate_password_rules(value)
+
+    def validate_email(self, value):
+        return validate_unique_email(value)
 
     def validate_interest_item_ids(self, value):
         return validate_item_ids(value)
@@ -68,6 +86,7 @@ class SignupSerializer(serializers.Serializer):
         # 세 테이블 중 하나라도 실패하면 전부 되돌린다 (ACID의 원자성)
         user = User.objects.create_user(
             username=validated_data['username'],
+            email=validated_data['email'],
             password=validated_data['password'],
         )
         # 좌표는 시군구 중심 (판매 추천의 시장까지 거리 계산용). 목록에 없는 곳이면 비워 둔다
@@ -88,6 +107,7 @@ class SignupSerializer(serializers.Serializer):
 class ProfileUpdateSerializer(serializers.Serializer):
     """내 정보 수정(PATCH). 보낸 필드만 바꾼다. 아이디는 바꿀 수 없다."""
 
+    email = serializers.EmailField(max_length=254, required=False)
     sido = serializers.CharField(max_length=20, required=False)
     sigungu = serializers.CharField(max_length=20, required=False)
     interest_item_ids = serializers.ListField(
@@ -102,6 +122,9 @@ class ProfileUpdateSerializer(serializers.Serializer):
 
     # UserProfile에 그대로 옮겨 담는 필드 (관심 품목은 다른 테이블이라 따로 처리)
     PROFILE_FIELDS = ('sido', 'sigungu', 'transport_cost_per_km', 'storage_cost_per_week', 'loss_rate')
+
+    def validate_email(self, value):
+        return validate_unique_email(value, user=self.instance)
 
     def validate_interest_item_ids(self, value):
         return validate_item_ids(value)
@@ -119,6 +142,9 @@ class ProfileUpdateSerializer(serializers.Serializer):
 
     @transaction.atomic
     def update(self, user, validated_data):
+        if 'email' in validated_data:
+            user.email = validated_data['email']
+            user.save(update_fields=['email'])
         profile = user.userprofile
         for field in self.PROFILE_FIELDS:
             if field in validated_data:
@@ -163,6 +189,7 @@ def me_data(user):
     data = user_data(user)
     markets = UserInterestMarket.objects.filter(user=user).select_related('market')
     data.update({
+        'email': user.email,  # 이메일이 없는 옛 회원은 ''. 내 정보에서 등록하게 안내한다
         'interest_markets': [{'market_id': m.market_id, 'name': m.market.name} for m in markets],
         'transport_cost_per_km': profile.transport_cost_per_km,
         'storage_cost_per_week': profile.storage_cost_per_week,
@@ -170,3 +197,18 @@ def me_data(user):
         'chat_remaining_today': remaining_today(user),
     })
     return data
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    new_password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_new_password(self, value):
+        return validate_password_rules(value)
+
+    def validate(self, attrs):
+        if attrs['new_password'] != attrs['new_password_confirm']:
+            raise serializers.ValidationError({'new_password_confirm': ['비밀번호가 일치하지 않습니다.']})
+        return attrs

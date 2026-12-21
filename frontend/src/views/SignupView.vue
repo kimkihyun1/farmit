@@ -21,6 +21,7 @@ const router = useRouter()
 
 const form = ref({
   username: '',
+  email: '',
   password: '',
   password_confirm: '',
   sido: '',
@@ -87,7 +88,7 @@ watch(
 const selectedItems = ref([]) // [{ item_id, name }]
 
 // ── 가입 ──────────────────────────────────────────
-const canSubmit = computed(() => form.value.agree_terms && form.value.agree_privacy && !confirmError.value)
+const canSubmit = computed(() => !!form.value.email && form.value.agree_terms && form.value.agree_privacy && !confirmError.value)
 
 async function submit() {
   errors.value = {}
@@ -128,6 +129,16 @@ const first = (field) => errors.value[field]?.[0] ?? ''
         />
         <BaseButton :loading="checking" :disabled="!form.username" @click="checkUsername">중복 확인</BaseButton>
       </div>
+
+      <BaseInput
+        v-model.trim="form.email"
+        label="이메일"
+        type="email"
+        autocomplete="email"
+        required
+        hint="아이디·비밀번호를 찾을 때만 씁니다. 이메일 하나에 계정 하나만 만들 수 있습니다."
+        :error="first('email')"
+      />
 
       <BaseInput
         v-model="form.password"

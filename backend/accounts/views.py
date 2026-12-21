@@ -4,16 +4,24 @@ from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.throttling import SimpleRateThrottle
 
 from api.responses import error, ok
 
 from .authentication import CsrfOnlyAuthentication
-from .serializers import ProfileUpdateSerializer, SignupSerializer, me_data, user_data
+from .recovery import (find_user_by_email, normalize_email, send_password_reset_mail, send_username_mail,
+                       user_from_reset_params)
+from .serializers import (PasswordResetConfirmSerializer, ProfileUpdateSerializer, SignupSerializer, me_data,
+                          user_data)
 from .validators import is_valid_username
 
 User = get_user_model()
+
+# 같은 이메일로 1시간에 보낼 수 있는 아이디 찾기·비밀번호 재설정 메일 수 (남의 메일함을 채우지 못하게)
+MAX_RECOVERY_MAILS_PER_EMAIL = 3
+RECOVERY_WINDOW_SECONDS = 3600
 
 # 로그인 연속 실패 5회 → 10분 잠금 (docs/api.md 2.1). 실패 횟수는 Django 캐시에 둔다.
 MAX_LOGIN_FAILS = 5
@@ -128,4 +136,68 @@ def delete_me(request):
     with transaction.atomic():
         logout(request)
         user.delete()
+    return HttpResponse(status=204)
+
+
+class AccountRecoveryThrottle(SimpleRateThrottle):
+    """아이디 찾기·비밀번호 재설정 요청은 접속 주소별로 제한한다 (settings ACCOUNT_RECOVERY_RATE, 기본 10/hour)."""
+    scope = 'account_recovery'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+
+
+def _recovery_request(request, send):
+    """이메일을 받아 가입된 회원이면 메일을 보낸다.
+
+    가입 여부와 상관없이 같은 204로 답한다 (이메일이 가입됐는지 알아내지 못하게).
+    같은 이메일은 1시간에 3통까지만 보낸다. 횟수는 가입 여부와 무관하게 센다.
+    """
+    email = normalize_email(request.data.get('email') if isinstance(request.data, dict) else '')
+    if not email or '@' not in email or len(email) > 254:
+        return error(400, 'VALIDATION_ERROR', '입력값을 확인해 주세요.', {'email': ['이메일을 정확히 입력해 주세요.']})
+    key = f'recovery_mail:{send.__name__}:{email}'
+    count = cache.get(key, 0)
+    if count < MAX_RECOVERY_MAILS_PER_EMAIL:
+        cache.set(key, count + 1, RECOVERY_WINDOW_SECONDS)
+        user = find_user_by_email(email)
+        if user is not None:
+            send(user)
+    return HttpResponse(status=204)
+
+
+@api_view(['POST'])
+@authentication_classes([CsrfOnlyAuthentication])
+@permission_classes([])
+@throttle_classes([AccountRecoveryThrottle])
+def find_username(request):
+    """아이디 찾기. 가입한 이메일로 아이디를 메일로 보낸다. 화면에는 아이디를 보여 주지 않는다."""
+    return _recovery_request(request, send_username_mail)
+
+
+@api_view(['POST'])
+@authentication_classes([CsrfOnlyAuthentication])
+@permission_classes([])
+@throttle_classes([AccountRecoveryThrottle])
+def password_reset_request(request):
+    """비밀번호 재설정 요청. 가입한 이메일로 30분짜리 재설정 링크를 보낸다."""
+    return _recovery_request(request, send_password_reset_mail)
+
+
+@api_view(['POST'])
+@authentication_classes([CsrfOnlyAuthentication])
+@permission_classes([])
+@throttle_classes([AccountRecoveryThrottle])
+def password_reset_confirm(request):
+    """메일 링크의 uid·token과 새 비밀번호로 비밀번호를 바꾼다. 링크는 한 번만 쓸 수 있다."""
+    serializer = PasswordResetConfirmSerializer(data=request.data)
+    if not serializer.is_valid():
+        return error(400, 'VALIDATION_ERROR', '입력값을 확인해 주세요.', serializer.errors)
+    data = serializer.validated_data
+    user = user_from_reset_params(data['uid'], data['token'])
+    if user is None:
+        return error(400, 'INVALID_RESET_TOKEN', '링크가 만료되었거나 이미 사용되었습니다. 다시 요청해 주세요.')
+    user.set_password(data['new_password'])
+    user.save(update_fields=['password'])
+    cache.delete(f'login_fail:{user.username}')  # 로그인 잠금이 걸려 있었어도 풀어 준다
     return HttpResponse(status=204)

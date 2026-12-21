@@ -24,6 +24,7 @@ class AccountTestBase(APITestCase):
     def signup_payload(self, **override):
         payload = {
             'username': 'farmer01',
+            'email': 'farmer01@example.com',
             'password': 'apple2026',
             'password_confirm': 'apple2026',
             'sido': '충청북도',
@@ -71,7 +72,7 @@ class SignupTests(AccountTestBase):
 
     def test_duplicate_username_returns_409(self):
         self.signup()
-        res = self.signup()
+        res = self.signup(email='other@example.com')  # 이메일이 겹치면 먼저 400이라 다른 이메일로
         self.assertEqual(res.status_code, 409)
         self.assertEqual(res.data['error']['code'], 'DUPLICATE_USERNAME')
 

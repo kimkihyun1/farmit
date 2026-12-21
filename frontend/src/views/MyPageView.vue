@@ -114,6 +114,15 @@ async function withdraw() {
         <div class="card">
           <h2 class="card-title">내 지역·품목</h2>
 
+          <BaseInput
+            v-model.trim="form.email"
+            label="이메일"
+            type="email"
+            autocomplete="email"
+            hint="아이디·비밀번호 찾기에 씁니다. 이메일이 없는 회원은 꼭 등록해 주세요."
+            :error="first('email')"
+          />
+
           <fieldset>
             <legend>위치 (시·군)</legend>
             <div class="row">

@@ -89,6 +89,24 @@ const router = createRouter({
       meta: { title: '로그인' },
     },
     {
+      path: '/find-username', // 아이디 찾기: 가입한 이메일로 아이디를 보낸다
+      name: 'find-username',
+      component: () => import('../views/FindUsernameView.vue'),
+      meta: { title: '아이디 찾기' },
+    },
+    {
+      path: '/password-reset', // 비밀번호 찾기 1단계: 가입한 이메일로 재설정 링크를 보낸다
+      name: 'password-reset',
+      component: () => import('../views/PasswordResetRequestView.vue'),
+      meta: { title: '비밀번호 찾기' },
+    },
+    {
+      path: '/password-reset/confirm', // 2단계: 메일 링크(?uid=&token=)로 들어와 새 비밀번호를 정한다
+      name: 'password-reset-confirm',
+      component: () => import('../views/PasswordResetConfirmView.vue'),
+      meta: { title: '비밀번호 재설정' },
+    },
+    {
       path: '/signup', // SCR-002
       name: 'signup',
       component: () => import('../views/SignupView.vue'),
