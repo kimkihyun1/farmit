@@ -19,6 +19,19 @@ const me = {
   chat_remaining_today: 20,
 }
 
+describe('이메일 (아이디·비밀번호 찾기용)', () => {
+  it('이메일이 없는 옛 회원은 빈 칸으로 보여 주고, 비워 둔 채 저장해도 보내지 않는다', () => {
+    expect(profileForm(me).email).toBe('')
+    expect(profilePatch(profileForm(me))).not.toHaveProperty('email')
+  })
+
+  it('이메일이 있으면 앞뒤 공백을 지우고 PATCH 본문에 담는다', () => {
+    const form = profileForm({ ...me, email: 'farmer01@example.com' })
+    expect(form.email).toBe('farmer01@example.com')
+    expect(profilePatch({ ...form, email: ' new@example.com ' }).email).toBe('new@example.com')
+  })
+})
+
 describe('내 정보 폼 ↔ PATCH 본문', () => {
   it('비어 있는 숫자(null)는 빈 칸으로 보여 준다', () => {
     const form = profileForm(me)

@@ -66,6 +66,11 @@ async function submit() {
         로그인
       </BaseButton>
     </form>
+    <p class="recovery">
+      <RouterLink :to="{ name: 'find-username' }">아이디 찾기</RouterLink>
+      <span aria-hidden="true">|</span>
+      <RouterLink :to="{ name: 'password-reset' }">비밀번호 찾기</RouterLink>
+    </p>
     <p class="switch">
       아직 회원이 아니신가요?
       <RouterLink :to="{ name: 'signup', query: route.query.next ? { next: route.query.next } : {} }">회원가입</RouterLink>
@@ -85,6 +90,17 @@ form {
 }
 .form-error {
   font-size: var(--font-size-sm);
+}
+.recovery {
+  margin-top: var(--space-4);
+  display: flex;
+  justify-content: center;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.recovery a {
+  color: var(--color-primary);
 }
 .switch {
   margin-top: var(--space-5);
