@@ -58,6 +58,11 @@ class CarryTest(Base):
         b = self.make({'summary': 's', 'todos': [{'title': '못 한 일', 'reason': 'r', 'sources': [1]}]})
         self.assertEqual(self.rows(b), [('못 한 일', 'OPEN', 1, 'ASK_DONE')])
 
+    def test_새_할_일이_없어도_넘어온_일이_있으면_없다고_하지_않는다(self):
+        self.yesterday(('못 한 일', 'OPEN', 0))
+        b = self.make({'summary': '', 'todos': []})
+        self.assertEqual((b.summary, [t.title for t in b.todos.all()]), (brief.CARRIED_SUMMARY, ['못 한 일']))
+
     def test_LLM이_실패해도_넘어온_일은_나온다(self):
         self.yesterday(('못 한 일', 'OPEN', 0))
         with mock.patch('rag.llm.run_tools', side_effect=llm.LlmError('unavailable', 'x')):

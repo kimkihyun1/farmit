@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 MAX_TODOS = 5
 NO_TODO = '오늘은 새로 챙길 일이 없습니다.'
 FALLBACK_SUMMARY = '오늘은 자료에서 바로 확인되는 일만 정리했습니다.'
+CARRIED_SUMMARY = '새로 챙길 일은 없고, 지난번에 못 한 일이 남아 있습니다.'
 
 SYSTEM = """당신은 농사를 막 시작한 농업인을 돕는 '팜잇'의 농사 도우미입니다. 한 사람의 내 농사 하나를 보고 오늘 할 일을 정리합니다.
 
@@ -44,7 +45,7 @@ SYSTEM = """당신은 농사를 막 시작한 농업인을 돕는 '팜잇'의 �
 - '오늘로 넘어온 일'은 이미 목록에 있으니 다시 넣지 않습니다.
 - '최근 농사 일지'에서 했음인 일은 다시 넣지 않고, 건너뜀인 일도 다시 권하지 않습니다. 끝낸 일의 다음 단계 작업이 자료에 있으면 그 일을 고려합니다.
 - 자료가 오래됐으면(가격 기준 주가 지났을 때 등) 이유에 그 사실을 적습니다.
-- 할 일이 없으면 todos를 빈 목록으로 두고 summary에 그렇게 적습니다. 억지로 만들지 않습니다.
+- 할 일이 없으면 todos를 빈 목록으로 두고 summary에 그렇게 적습니다. 억지로 만들지 않습니다. '오늘로 넘어온 일'이 있으면 summary에 그 일도 함께 적습니다.
 
 [말투]
 - 처음 농사짓는 사람이 읽습니다. 쉬운 말, 존댓말. title은 "~하세요"로 끝나는 한 문장(40자 이내), reason은 왜 오늘인지 한두 문장.
@@ -220,6 +221,9 @@ def generate(farm, today, trigger):
         fresh = [t for t in todos if t['title'] not in titles][:MAX_TODOS - start]
         DailyTodo.objects.bulk_create(carried + [DailyTodo(brief=brief, position=start + i, **t)
                                                  for i, t in enumerate(fresh, 1)])
+        if summary == NO_TODO and (carried or any(t.state == 'OPEN' for t in kept)):   # 아래에 할 일이 있는데 "없다"고 하지 않게
+            brief.summary = CARRIED_SUMMARY
+            brief.save(update_fields=['summary'])
     logger.info('brief farm=%s date=%s status=%s trigger=%s todos=%s carried=%s tool_calls=%s in=%s out=%s', farm.id, today,
                 status, trigger, start + len(fresh), len(carried), usage['tool_calls'], usage['input_tokens'], usage['output_tokens'])
     return brief
