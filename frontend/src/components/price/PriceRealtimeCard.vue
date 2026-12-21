@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import http from '@/api/http'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import InterestMarketStar from '@/components/common/InterestMarketStar.vue'
 import SortTh from '@/components/common/SortTh.vue'
 import { formatKstDateTime } from '@/utils/dates'
 import { realtimeState, realtimeStatusText, sortRealtime } from '@/utils/realtime'
@@ -97,7 +98,7 @@ const fmt = (v) => (v == null ? '-' : Math.round(v).toLocaleString('ko-KR'))
       </thead>
       <tbody>
         <tr v-for="r in sortedRows" :key="r.market_id" :class="{ selected: r.market_id === selectedMarketId }">
-          <th scope="row">{{ r.market_name }}</th>
+          <th scope="row">{{ r.market_name }}<InterestMarketStar :market-id="r.market_id" /></th>
           <td class="num">{{ fmt(r.avg_price) }}</td>
           <td class="num range">{{ r.avg_price == null ? '-' : `${fmt(r.min_price)}~${fmt(r.max_price)}` }}</td>
           <td class="num">{{ fmt(r.volume_kg) }}kg</td>
