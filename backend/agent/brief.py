@@ -21,7 +21,7 @@ from rag import llm
 from rag.dose_filter import mask_text
 from rag.retrieve import format_evidence
 
-from . import farmlog, plan, roadmap, tools
+from . import farmlog, locks, plan, roadmap, tools
 from .models import DailyBrief, DailyTodo, MyFarm
 
 logger = logging.getLogger(__name__)
@@ -93,22 +93,35 @@ def _source(e):
     return {k: e[k] for k in ('title', 'source_label', 'url', 'source_type')}
 
 
+def source_nums(raw, evidence):
+    """LLM이 댄 근거 번호 → 실제로 도구가 돌려준 번호만, 중복 없이 (주간 계획도 같은 기준, Codex 리뷰 B-2).
+    목록이 아니면(1, "1", null) 근거 없음. bool은 int의 하위 타입이라 type(n) is int로 true·false를 막는다."""
+    if not isinstance(raw, list):
+        return []
+    return list(dict.fromkeys(n for n in raw if type(n) is int and n in evidence))
+
+
 def clean(data, evidence):
-    """LLM의 JSON → (summary, [할 일]). 근거 번호가 맞는 항목만 남기고 약제 사용량을 치환한다. 형식이 틀리면 None."""
+    """LLM의 JSON → (summary, [할 일]). 근거 번호가 맞는 항목만 남기고 약제 사용량을 치환한다. 형식이 틀리면 None.
+    같은 제목은 한 번만 남긴다. 개수(최대 5개)는 넘어온 일·계획 항목과 겹치는 것을 뺀 뒤 generate()가 자른다."""
     if not isinstance(data, dict) or not isinstance(data.get('todos'), list):
         return None
-    todos = []
+    todos, seen = [], set()
     for t in data['todos']:
         if not isinstance(t, dict):
             continue
         title, reason = str(t.get('title') or '').strip(), str(t.get('reason') or '').strip()
-        nums = [n for n in t.get('sources') or [] if isinstance(n, int) and n in evidence]
+        nums = source_nums(t.get('sources'), evidence)
         if not title or not reason or not nums:
             continue
-        todos.append({'title': mask_text(title)[0][:100], 'reason': mask_text(reason)[0][:500],
-                      'sources': [_source(evidence[n]) for n in dict.fromkeys(nums)]})
+        title = mask_text(title)[0][:100]
+        if title in seen:
+            continue
+        seen.add(title)
+        todos.append({'title': title, 'reason': mask_text(reason)[0][:500],
+                      'sources': [_source(evidence[n]) for n in nums]})
     summary = mask_text(str(data.get('summary') or '').strip())[0][:300]
-    return summary or (NO_TODO if not todos else ''), todos[:MAX_TODOS]
+    return summary or (NO_TODO if not todos else ''), todos
 
 
 def call_agent(system, user_text, farm, today, names=None, label='brief'):
@@ -153,19 +166,32 @@ def fallback(farm, today):
     todos = []
     for e in tools.alerts(farm, today):
         first = next((line[2:] for line in e['text'].split('\n') if line.startswith('- 대비: ')), e['text'].split('\n')[0])
-        todos.append({'title': f"{e['title']} 내용을 확인하고 대비하세요"[:100], 'reason': first[:500], 'sources': [_source(e)]})
-    schedule = tools.farm_schedule(farm, today)
-    if schedule:
-        now, _ = roadmap.split(sch.load_rows(farm.item), today)
-        for entry in now:
-            if entry['kind'] == sch.KIND_WORK:
-                todos.append({'title': f"{entry['task']} 시기입니다. 작업을 챙기세요"[:100],
-                              'reason': f"농작업일정에서 {entry['period']}에 하는 작업입니다. 지역·품종에 따라 다를 수 있습니다.",
-                              'sources': [_source(schedule[0])]})
+        # 같은 일인지는 ref(사건)로 본다. 제목의 발표 시각은 같은 제목의 특보를 회원이 구별하게 하는 표시용이다
+        issued = e['issued']
+        todos.append({'title': f"{e['title'][:60]} ({issued.month}월 {issued.day}일 {issued:%H:%M} 발표) 내용을 확인하고 대비하세요"[:100],
+                      'reason': first[:500], 'sources': [_source(e)], 'ref': e['ref'], 'valid_until': e['valid_until']})
+    todos += schedule_items(farm, today)
     for e in tools.sale_recommendation(farm, today):
-        todos.append({'title': '판매 추천에서 팔 시장과 시기를 확인하세요',
-                      'reason': '판매 중인 품목이라 시장·주별 예상 수령액을 계산해 두었습니다.', 'sources': [_source(e)]})
-    return (FALLBACK_SUMMARY if todos else NO_TODO), todos[:MAX_TODOS]
+        if not e.get('ref'):        # 예측도 정산 가격도 없어 무엇을 근거로 권하는지 정할 수 없다 (4차 리뷰)
+            continue
+        basis = f" ({e['basis']})" if e.get('basis') else ''    # 표시용. 같은 일인지는 ref(예측 기준 주·정산일)로 본다
+        todos.append({'title': f'판매 추천에서 팔 시장과 시기를 확인하세요{basis}',
+                      'reason': '판매 중인 품목이라 시장·주별 예상 수령액을 계산해 두었습니다.', 'sources': [_source(e)],
+                      'ref': e.get('ref', ''), 'valid_until': e.get('valid_until')})
+    todos = farmlog.drop_known(todos, farm, today)   # 이미 권한 자료·끝낸 일은 다시 만들지 않는다
+    return (FALLBACK_SUMMARY if todos else NO_TODO), todos
+
+
+def schedule_items(farm, today):
+    """농작업일정에서 지금 걸친 농작업 → 기본 할 일 후보 (오늘 할 일·주간 계획의 FALLBACK이 함께 쓴다)"""
+    schedule = tools.farm_schedule(farm, today)
+    if not schedule:
+        return []
+    now, _ = roadmap.split(sch.load_rows(farm.item), today)
+    return [{'title': f"{e['task']} 시기입니다. 작업을 챙기세요"[:100],
+             'reason': f"농작업일정에서 {e['period']}에 하는 작업입니다. 지역·품종에 따라 다를 수 있습니다.",
+             'sources': [_source(schedule[0])], 'ref': f"schedule:{e['task']}"[:100]}
+            for e in now if e['kind'] == sch.KIND_WORK]
 
 
 FALLBACK_RETRY = timedelta(hours=1)   # LLM 실패로 기본 할 일만 있는 묶음은 이 시간이 지나면 다시 만들어 본다
@@ -195,23 +221,40 @@ def needs_refresh(farm, existing, fresh_after, now):
 
 
 def run_daily(today, fresh_after, now, force=False):
-    """모든 내 농사의 오늘 할 일을 필요한 것만 만든다. 여러 번 불러도 된다 (멱등). 반환: {'made', 'fallback', 'failed'}"""
+    """모든 내 농사의 오늘 할 일을 필요한 것만 만든다. 여러 번 불러도 된다 (멱등). 반환: {'made', 'fallback', 'failed'}
+    만들지는 잠금을 잡은 뒤 오늘 것을 다시 읽어 정한다: 회원이 홈에서 막 만든 것을 배치가 또 만들지 않게 (B-4)."""
     farms = list(MyFarm.objects.select_related('item', 'user__userprofile').order_by('id'))
     existing = {b.farm_id: b for b in DailyBrief.objects.filter(farm__in=farms, brief_date=today)}
     count = {'made': 0, 'fallback': 0, 'failed': 0}
     for farm in farms:
-        trigger = needs_refresh(farm, existing.get(farm.id), fresh_after, now) or ('DAILY' if force else None)
-        if trigger is None:
+        if needs_refresh(farm, existing.get(farm.id), fresh_after, now) is None and not force:
             continue
+
+        def decide(current, farm=farm):
+            return needs_refresh(farm, current, fresh_after, now) or ('DAILY' if force else None)
         try:
-            made = generate(farm, today, trigger)
-        except Exception as exc:   # 한 건이 실패해도 나머지 회원 것은 만든다
+            made, created = generate_once(farm, today, decide)
+        except Exception as exc:   # 한 건이 실패해도 나머지 회원 것은 만든다 (앞 요청이 만드는 중인 locks.Busy 포함)
             logger.exception('brief farm=%s 실패: %s', farm.id, type(exc).__name__)
             count['failed'] += 1
             continue
-        count['made'] += 1
-        count['fallback'] += made.status == 'FALLBACK'
+        if created:
+            count['made'] += 1
+            count['fallback'] += made.status == 'FALLBACK'
     return count
+
+
+def generate_once(farm, today, decide):
+    """잠금(locks.named)을 잡고 오늘 것을 다시 읽은 뒤, decide(오늘 것 또는 None) → 계기('DAILY'·'WARNING'·'MANUAL')가
+    있으면 만든다. 반환: (DailyBrief 또는 None, 새로 만들었나).
+    같은 내 농사·같은 날을 두 요청이 동시에 만들 때 LLM은 한 번만 부르고, 뒤 요청은 앞 요청이 만든 것을 받는다 (B-4).
+    잠금은 DB 연결에 붙은 이름 잠금이라 LLM을 기다리는 동안 행을 잠그지 않고, 프로세스가 죽으면 저절로 풀린다."""
+    with locks.named(f'brief:{farm.id}:{today.isoformat()}'):
+        current = DailyBrief.objects.filter(farm=farm, brief_date=today).first()
+        trigger = decide(current)
+        if trigger is None:
+            return current, False
+        return generate(farm, today, trigger), True
 
 
 def generate(farm, today, trigger):
@@ -233,20 +276,53 @@ def generate(farm, today, trigger):
             farm=farm, brief_date=today, defaults={'status': status, 'summary': summary, 'trigger': trigger, **usage})
         brief.todos.filter(state='OPEN', carry_count=0).delete()
         kept = list(brief.todos.all())
-        titles = {t.title for t in kept}
+        # 겹침 판단 (3차·최종 확인 리뷰): 원본 자료(ref) 집합과 제목 집합을 따로 둔다.
+        # - ref가 있는 후보: 같은 ref가 이미 있거나, ref 없는 일(LLM이 만든 일·옛 기록)과 제목이 같으면 겹침.
+        #   ref끼리는 제목으로 비교하지 않는다 → 제목이 같은 다른 특보는 둘 다 남는다
+        # - ref가 없는 후보(LLM이 만든 일): 이미 있는 일 중 제목이 같은 것이 있으면 겹침 (ref가 있는 일 포함)
+        refs, titles, plain_titles = set(), set(), set()
+
+        def taken(ref, title):
+            return (ref in refs or title in plain_titles) if ref else title in titles
+
+        def take(ref, title):
+            titles.add(title)
+            if ref:
+                refs.add(ref)
+            else:
+                plain_titles.add(title)
+
+        for t in kept:
+            take(t.ref, t.title)
         carried = []
         for t in farmlog.to_carry(farm, today):
-            if t.title not in titles and len(kept) + len(carried) < MAX_TODOS:
+            if not taken(t.ref, t.title) and len(kept) + len(carried) < MAX_TODOS:
                 carried.append(farmlog.carried_copy(t, brief, len(kept) + len(carried) + 1))
-                titles.add(t.title)
+                take(t.ref, t.title)
         from_plan = []
         for item in planned:
-            if item.title not in titles and len(kept) + len(carried) + len(from_plan) < MAX_TODOS:
+            if taken(item.ref, item.title):
+                # 같은 농작업이 이미 넘어와 있으면 새로 넣지 않고 그 일을 이 계획 항목에 잇는다:
+                # 넘어온 횟수·원본 연결은 그대로 두고, 체크하면 계획 항목도 함께 바뀐다 (4차 리뷰)
+                same = next((t for t in carried if t.plan_item_id is None and
+                             ((item.ref and t.ref == item.ref) or t.title == item.title)), None)
+                if same is not None:
+                    same.plan_item = item
+                continue
+            if len(kept) + len(carried) + len(from_plan) < MAX_TODOS:
                 from_plan.append(DailyTodo(brief=brief, position=len(kept) + len(carried) + len(from_plan) + 1,
-                                           title=item.title, reason=item.reason, sources=item.sources, plan_item=item))
-                titles.add(item.title)
+                                           title=item.title, reason=item.reason, sources=item.sources, plan_item=item,
+                                           ref=item.ref))
+                take(item.ref, item.title)
         start = len(kept) + len(carried) + len(from_plan)
-        fresh = [t for t in todos if t['title'] not in titles][:MAX_TODOS - start]
+        fresh = []
+        for t in todos:   # 겹치는 것을 빼면서 채운다: 뒤쪽의 정상 후보로 5개를 채울 수 있다 (B-5)
+            if len(fresh) >= MAX_TODOS - start:
+                break
+            ref = t.get('ref', '')
+            if not taken(ref, t['title']):
+                fresh.append(t)
+                take(ref, t['title'])
         DailyTodo.objects.bulk_create(carried + from_plan + [DailyTodo(brief=brief, position=start + i, **t)
                                                              for i, t in enumerate(fresh, 1)])
         if summary == NO_TODO and (carried or from_plan or any(t.state == 'OPEN' for t in kept)):   # 아래에 할 일이 있는데 "없다"고 하지 않게

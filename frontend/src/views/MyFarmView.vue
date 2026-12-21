@@ -8,7 +8,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import FarmForm from '@/components/myfarm/FarmForm.vue'
 import FarmLogCalendar from '@/components/myfarm/FarmLogCalendar.vue'
 import { useAuthStore } from '@/stores/auth'
-import { PLAN_STATE_LABELS, aheadText, canRecommend, windowText } from '@/utils/myfarm'
+import { PLAN_STATE_LABELS, aheadText, canRecommend, latestOnly, loadFarmDetail, windowText } from '@/utils/myfarm'
 
 // SCR-019 내 농사 (REQ-AGT-001·002·011·012, docs/api.md 2.11).
 // 내가 실제로 키우는 품목을 등록하고, 고른 내 농사의 이번 주 계획, 농사 일지 달력과 전체 일정(지금 하는 일·앞으로 할 일)을 본다.
@@ -35,38 +35,27 @@ async function loadFarms(selectId = selectedId.value) {
 }
 onMounted(() => loadFarms())
 
-// ── 전체 일정 (REQ-AGT-002) ───────────────────────────
+// ── 전체 일정 (REQ-AGT-002) · 이번 주 계획 (REQ-AGT-011) ─────────────
+// 계획은 홈에서 그 주 첫 오늘 할 일을 만들 때 함께 생긴다. 여기서는 읽기만 한다.
+// 둘은 따로 불러온다. 내 농사를 빠르게 바꾸면 마지막으로 고른 농사의 결과만 보여 준다 (latestOnly, 리뷰 B-6)
 const roadmap = ref(null) // { data, meta }
 const roadmapError = ref(false)
-let seq = 0 // 내 농사를 빠르게 바꿔도 마지막 요청 결과만 보여 준다
-async function loadRoadmap() {
-  const mySeq = ++seq
-  roadmap.value = null
-  roadmapError.value = false
-  if (!selectedId.value) return
-  try {
-    const res = await fetchRoadmap(selectedId.value)
-    if (mySeq === seq) roadmap.value = res
-  } catch {
-    if (mySeq === seq) roadmapError.value = true
-  }
-  loadPlan(mySeq)
-}
-
-// ── 이번 주 계획 (REQ-AGT-011) ─────────────────────────
-// 계획은 홈에서 그 주 첫 오늘 할 일을 만들 때 함께 생긴다. 여기서는 읽기만 한다
 const plan = ref(undefined) // undefined = 불러오는 중 · null = 아직 없음 · { ... }
 const planError = ref(false)
-async function loadPlan(mySeq) {
+const nextRequest = latestOnly()
+function loadRoadmap() {
+  const isCurrent = nextRequest()
+  roadmap.value = null
+  roadmapError.value = false
   plan.value = undefined
   planError.value = false
   if (!selectedId.value) return
-  try {
-    const res = await fetchPlan(selectedId.value)
-    if (mySeq === seq) plan.value = res.data.plan
-  } catch {
-    if (mySeq === seq) planError.value = true
-  }
+  loadFarmDetail(selectedId.value, { roadmap: fetchRoadmap, plan: fetchPlan }, isCurrent, {
+    roadmap: (res) => (roadmap.value = res),
+    roadmapError: () => (roadmapError.value = true),
+    plan: (p) => (plan.value = p),
+    planError: () => (planError.value = true),
+  })
 }
 watch(selectedId, loadRoadmap)
 

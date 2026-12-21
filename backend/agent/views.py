@@ -8,6 +8,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
@@ -22,12 +23,13 @@ from chat.prompts import DISCLAIMER
 from codes.models import Item
 from farming import schedule as sch
 from farming.views import NO_SCHEDULE, SOURCE
-from prices.views import _kst_iso, _today_kst
+from prices.views import KST, _kst_iso, _today_kst
 from rag.llm import LlmError
 from rag.store import StoreUnavailable
 
 from . import brief
 from . import farmlog
+from . import locks
 from . import plan as pl
 from . import explain as ex
 from . import roadmap as rm
@@ -153,6 +155,7 @@ def farm_plan(request, farm_id):
 
 # ── 농사 일지 달력 (REQ-AGT-012) ──────────────────────────────────
 MONTH_RE = re.compile(r'^(\d{4})-(0[1-9]|1[0-2])$')
+MIN_YEAR, MAX_YEAR = 2000, 2100   # 달력으로 볼 수 있는 해 (0000-01·9999-12에서 날짜 계산이 넘치던 문제, B-7)
 
 
 def month_log(farm, first, today):
@@ -191,6 +194,8 @@ def farm_log(request, farm_id):
     m = MONTH_RE.match(month)
     if m is None:
         return _bad({'month': ['YYYY-MM 형식이어야 합니다.']})
+    if not MIN_YEAR <= int(m[1]) <= MAX_YEAR:
+        return _bad({'month': [f'{MIN_YEAR}~{MAX_YEAR}년만 볼 수 있습니다.']})
     first = date(int(m[1]), int(m[2]), 1)
     return ok({'farm': farm_data(farm), 'month': month, 'days': month_log(farm, first, today)}, {'today': today.isoformat()})
 
@@ -205,10 +210,16 @@ def todo_data(todo):
             'window_end': todo.plan_item.window_end.isoformat() if todo.plan_item else None}
 
 
+def with_todos(briefs):
+    """할 일과 그 넘어온 원본·계획 항목을 미리 읽는다: 내 농사가 몇 개든 쿼리 수가 같다 (B-8)"""
+    return briefs.prefetch_related(Prefetch('todos', queryset=DailyTodo.objects.select_related('carried_from', 'plan_item')))
+
+
 def brief_data(b):
+    """b는 with_todos()로 읽은 것이어야 한다 (b.todos.all()이 미리 읽은 것을 쓴다)"""
     return {'date': b.brief_date.isoformat(), 'status': b.status, 'summary': b.summary,
             'created_at': _kst_iso(b.created_at),
-            'todos': [todo_data(t) for t in b.todos.select_related('carried_from', 'plan_item')]}
+            'todos': [todo_data(t) for t in b.todos.all()]}
 
 
 @api_view(['GET'])
@@ -218,7 +229,7 @@ def briefs_today(request):
     """내 농사별 오늘 할 일. 저장된 것만 읽는다 (LLM을 부르지 않는다)."""
     today = _today_kst()
     farms_ = list(_mine(request.user).order_by('created_at', 'id'))
-    briefs = {b.farm_id: b for b in DailyBrief.objects.filter(farm__in=farms_, brief_date=today).prefetch_related('todos')}
+    briefs = {b.farm_id: b for b in with_todos(DailyBrief.objects.filter(farm__in=farms_, brief_date=today))}
     data = [{'farm': farm_data(f), 'brief': brief_data(briefs[f.id]) if f.id in briefs else None} for f in farms_]
     return ok(data, {'today': today.isoformat(), 'disclaimer': DISCLAIMER})
 
@@ -232,10 +243,14 @@ def farm_brief(request, farm_id):
     if farm is None:
         return error(404, 'NOT_FOUND', '없는 내 농사입니다.')
     today = _today_kst()
-    existing = DailyBrief.objects.filter(farm=farm, brief_date=today).first()
-    if existing:
-        return ok(brief_data(existing))
-    return ok(brief_data(brief.generate(farm, today, 'MANUAL')), status=201)
+    mine = with_todos(DailyBrief.objects.filter(farm=farm, brief_date=today))
+    if mine.exists():
+        return ok(brief_data(mine.get()))
+    try:   # 다른 탭·아침 배치가 동시에 만들고 있으면 기다렸다가 그것을 받는다 (LLM은 한 번만, B-4)
+        _, created = brief.generate_once(farm, today, lambda current: None if current else 'MANUAL')
+    except locks.Busy:
+        return error(503, 'SERVICE_UNAVAILABLE', '오늘 할 일을 만드는 중입니다. 잠시 후 다시 열어 주세요.')
+    return ok(brief_data(mine.get()), status=201 if created else 200)
 
 
 class TodoSerializer(serializers.Serializer):
@@ -263,7 +278,8 @@ def todo_detail(request, todo_id):
         return _bad(s.errors)
     v = s.validated_data
     state = v.get('state') or ('DONE' if v['done'] else 'OPEN')
-    farmlog.set_state(todo, state, timezone.now(), _today_kst())
+    now = timezone.now()   # 시각을 한 번만 읽는다: 체크 시각과 일지 날짜가 자정을 사이에 두고 갈라지지 않게 (B-11)
+    farmlog.set_state(todo, state, now, now.astimezone(KST).date())
     return ok(todo_data(todo))
 
 

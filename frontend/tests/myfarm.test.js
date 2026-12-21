@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STAGES, aheadText, canRecommend, carryText, farmBody, sourceLabels, todoProgress, untilText, windowText, shiftMonth, monthGrid, monthLabel } from '@/utils/myfarm'
+import { STAGES, latestOnly, loadFarmDetail, aheadText, canRecommend, carryText, farmBody, sourceLabels, todoProgress, untilText, windowText, shiftMonth, monthGrid, monthLabel } from '@/utils/myfarm'
 
 describe('내 농사 (SCR-019)', () => {
   it('남은 칸 수를 한 달 미만은 일, 그 뒤는 개월로 바꾼다', () => {
@@ -75,5 +75,52 @@ describe('오늘 할 일 문구', () => {
     expect(weeks[0].slice(0, 3)).toEqual([null, null, '2026-12-01'])
     expect(weeks.flat().filter(Boolean)).toHaveLength(31)
     expect(weeks.every((w) => w.length === 7)).toBe(true)
+  })
+})
+
+// 내 농사 탭을 빠르게 바꿀 때 (Codex 리뷰 B-6)
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((res, rej) => ((resolve = res), (reject = rej)))
+  return { promise, resolve, reject }
+}
+
+describe('내 농사 일정·계획 불러오기', () => {
+  function setup() {
+    const calls = {}
+    const api = {
+      roadmap: (id) => (calls[`r${id}`] = deferred()).promise,
+      plan: (id) => (calls[`p${id}`] = deferred()).promise,
+    }
+    const state = { roadmap: null, roadmapError: false, plan: undefined, planError: false }
+    const set = {
+      roadmap: (r) => (state.roadmap = r),
+      roadmapError: () => (state.roadmapError = true),
+      plan: (p) => (state.plan = p),
+      planError: () => (state.planError = true),
+    }
+    return { calls, api, state, set, next: latestOnly() }
+  }
+
+  it('A에서 B로 바꾼 뒤 A 응답이 늦게 와도 B만 보이고 로딩이 끝난다', async () => {
+    const { calls, api, state, set, next } = setup()
+    const a = loadFarmDetail(1, api, next(), set)
+    const b = loadFarmDetail(2, api, next(), set)
+    calls.r2.resolve('B 일정')
+    calls.p2.resolve({ data: { plan: 'B 계획' } })
+    await b
+    calls.r1.resolve('A 일정')
+    calls.p1.reject(new Error('늦은 실패'))
+    await a
+    expect(state).toEqual({ roadmap: 'B 일정', roadmapError: false, plan: 'B 계획', planError: false })
+  })
+
+  it('일정이 실패해도 계획은 보인다', async () => {
+    const { calls, api, state, set, next } = setup()
+    const p = loadFarmDetail(1, api, next(), set)
+    calls.r1.reject(new Error('x'))
+    calls.p1.resolve({ data: { plan: null } })
+    await p
+    expect(state).toEqual({ roadmap: null, roadmapError: true, plan: null, planError: false })
   })
 })

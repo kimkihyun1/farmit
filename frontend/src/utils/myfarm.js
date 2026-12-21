@@ -104,3 +104,33 @@ export function monthLabel(month) {
   const [y, m] = month.split('-').map(Number)
   return `${y}년 ${m}월`
 }
+
+/**
+ * 마지막 요청만 반영하게 하는 번호표 (Codex 리뷰 B-6). next()를 부를 때마다 새 번호를 받고,
+ * 돌려받은 isCurrent()는 그 뒤에 next()가 다시 불리면 false가 된다.
+ */
+export function latestOnly() {
+  let seq = 0
+  return () => {
+    const mine = ++seq
+    return () => mine === seq
+  }
+}
+
+/**
+ * 고른 내 농사의 전체 일정과 이번 주 계획을 따로 불러온다 (하나가 실패해도 다른 하나는 보인다).
+ * 늦게 온 지난 요청의 결과·실패는 반영하지 않는다 (탭을 빨리 바꿨을 때 이전 농사 계획이 덮어쓰거나 로딩이 남지 않게).
+ * api: { roadmap(id), plan(id) } · set: { roadmap(res), roadmapError(), plan(plan), planError() }
+ */
+export function loadFarmDetail(farmId, api, isCurrent, set) {
+  return Promise.all([
+    api.roadmap(farmId).then(
+      (res) => isCurrent() && set.roadmap(res),
+      () => isCurrent() && set.roadmapError(),
+    ),
+    api.plan(farmId).then(
+      (res) => isCurrent() && set.plan(res.data.plan),
+      () => isCurrent() && set.planError(),
+    ),
+  ])
+}

@@ -82,12 +82,20 @@ class DailyTodo(models.Model):
     # plan_item: 이 할 일이 나온 주간 계획 항목. NULL = 계획 없이 그날 만든 일 (2026-12-21 추가)
     #   계획 항목이 있으면 window로 이월을 정한다 (farmlog.to_carry)
     plan_item = models.ForeignKey('PlanItem', on_delete=models.SET_NULL, null=True, blank=True, related_name='todos')
+    # ref: 이 할 일이 나온 원본 자료 (2026-12-21, Codex 3차 리뷰). 제목은 보여 주기용이라 같은 일인지 판단에 쓰지 않는다.
+    #   'alert:<special_event id>' 특보 대응 · 'sale:<품목 id>:<예측 기준 주>' / 'sale:<품목 id>:settle:<정산일>' 판매 추천 ·
+    #   'schedule:<농작업 이름>' 농작업일정. LLM이 만든 일·계획 항목에서 온 일은 '' (LLM 실패 때의 기본 할 일만 채운다)
+    ref = models.CharField(max_length=100, blank=True, default='')
+    # valid_until: 원본 자료로 이 일을 할 수 있는 마지막 날 (한국 날짜). 있으면 이 날까지만 다음 날로 넘긴다.
+    #   특보 = 발표일 + 6일, 판매 추천 = 마지막 대상 주의 일요일(예측) 또는 정산일 + 6일. NULL = 기존 규칙(제목 날짜·횟수)
+    valid_until = models.DateField(null=True, blank=True)
     # created_at: UTC
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = 'daily_todo'
         ordering = ['position', 'id']
+        indexes = [models.Index(fields=['ref'], name='idx_daily_todo_ref')]
 
 
 # 농사 일지 1건: 한 일·건너뛴 일 (erd.md 3절, 2026-12-21 추가). 할 일 체크가 곧 일지 기록이다
@@ -165,6 +173,9 @@ class PlanItem(models.Model):
     state = models.CharField(max_length=10, choices=STATES, default='PLANNED')
     # carried_count: 다음 주로 몇 번 넘어왔나. 0 = 이번 주에 처음 계획한 일
     carried_count = models.PositiveSmallIntegerField(default=0)
+    # ref: 원본 자료 (daily_todo.ref와 같은 값, 2026-12-21 4차 리뷰). LLM 실패 때 농작업일정으로 만든 항목만 'schedule:<농작업 이름>'.
+    #   오늘 할 일로 옮길 때 그대로 넘겨, 주간 계획과 오늘 할 일이 같은 농작업을 같은 일로 본다
+    ref = models.CharField(max_length=100, blank=True, default='')
 
     class Meta:
         db_table = 'plan_item'

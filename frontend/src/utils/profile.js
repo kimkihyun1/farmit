@@ -35,3 +35,8 @@ export function filterMarkets(markets, query) {
   if (!q) return []
   return markets.filter((m) => m.name.includes(q) || (m.sido ?? '').includes(q))
 }
+
+/** 관심 시장인지 (★ 표시). 비회원(user null)이거나 관심 시장이 없으면 false. user = auth.user (GET /api/users/me 모양) */
+export function isInterestMarket(user, marketId) {
+  return (user?.interest_markets ?? []).some((m) => m.market_id === marketId)
+}

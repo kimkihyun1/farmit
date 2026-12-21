@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import http from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import { filterMarkets, profileForm, profilePatch } from '@/utils/profile'
+import { filterMarkets, isInterestMarket, profileForm, profilePatch } from '@/utils/profile'
 
 vi.mock('@/api/http', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
 
@@ -75,5 +75,17 @@ describe('회원 탈퇴 (auth 스토어)', () => {
     auth.setUser(me)
     await expect(auth.withdraw('wrong')).rejects.toBe(err)
     expect(auth.isLoggedIn).toBe(true)
+  })
+})
+
+describe('관심 시장 ★ (시장 비교 표·당일 경매가 표 공통, InterestMarketStar)', () => {
+  it('비회원·관심 시장 없는 회원은 표시하지 않고, 추가·삭제를 바로 따른다', () => {
+    expect(isInterestMarket(null, '110001')).toBe(false)
+    expect(isInterestMarket({ interest_markets: [] }, '110001')).toBe(false)
+    const user = { interest_markets: [{ market_id: '110001', name: '서울가락' }] }
+    expect(isInterestMarket(user, '110001')).toBe(true)
+    expect(isInterestMarket(user, '250001')).toBe(false)
+    user.interest_markets = [] // 내 정보에서 빼고 저장하면 auth.user가 이 값으로 바뀐다
+    expect(isInterestMarket(user, '110001')).toBe(false)
   })
 })

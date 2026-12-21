@@ -15,7 +15,7 @@ from django.db import IntegrityError, transaction
 from farming import schedule as sch
 from rag.dose_filter import mask_text
 
-from . import brief, farmlog, roadmap, tools
+from . import brief, farmlog, locks
 from .models import DailyTodo, PlanItem, WeeklyPlan
 
 logger = logging.getLogger(__name__)
@@ -82,20 +82,24 @@ def clean(data, evidence, today):
     """LLM의 JSON → (summary, [항목]). 근거 번호와 날짜가 맞는 항목만 남기고 약제 사용량을 치환한다. 형식이 틀리면 None."""
     if not isinstance(data, dict) or not isinstance(data.get('items'), list):
         return None
-    items = []
+    items, seen = [], set()
     for t in data['items']:
         if not isinstance(t, dict):
             continue
         title, reason = str(t.get('title') or '').strip(), str(t.get('reason') or '').strip()
-        nums = [n for n in t.get('sources') or [] if isinstance(n, int) and n in evidence]
+        nums = brief.source_nums(t.get('sources'), evidence)   # 오늘 할 일과 같은 기준 (B-2)
         window = valid_window(t.get('window_start'), t.get('window_end'), today)
         if not title or not reason or not nums or window is None:
             continue
-        items.append({'title': mask_text(title)[0][:100], 'reason': mask_text(reason)[0][:500],
+        title = mask_text(title)[0][:100]
+        if title in seen:            # 같은 답 안의 같은 제목은 한 번만 (B-5)
+            continue
+        seen.add(title)
+        items.append({'title': title, 'reason': mask_text(reason)[0][:500],
                       'window_start': window[0], 'window_end': window[1],
-                      'sources': [brief._source(evidence[n]) for n in dict.fromkeys(nums)]})
+                      'sources': [brief._source(evidence[n]) for n in nums]})
     summary = mask_text(str(data.get('summary') or '').strip())[0][:300]
-    return summary or (NO_PLAN if not items else ''), items[:MAX_ITEMS]
+    return summary or (NO_PLAN if not items else ''), items     # 개수(최대 7개)는 넘어온 항목과 겹치는 것을 뺀 뒤 자른다
 
 
 def last_week(farm, week_start):
@@ -123,24 +127,28 @@ def question(farm, today, carried):
 
 def fallback(farm, today):
     """LLM 없이 만드는 기본 계획: 농작업일정에서 지금 걸친 작업 (window = 오늘 ~ 일요일)."""
-    schedule = tools.farm_schedule(farm, today)
-    items = []
-    if schedule:
-        now, _ = roadmap.split(sch.load_rows(farm.item), today)
-        for entry in now:
-            if entry['kind'] == sch.KIND_WORK:
-                items.append({'title': f"{entry['task']} 시기입니다. 작업을 챙기세요"[:100],
-                              'reason': f"농작업일정에서 {entry['period']}에 하는 작업입니다. 지역·품종에 따라 다를 수 있습니다.",
-                              'window_start': today, 'window_end': monday(today) + timedelta(days=6),
-                              'sources': [brief._source(schedule[0])]})
-    return (FALLBACK_SUMMARY if items else NO_PLAN), items[:MAX_ITEMS]
+    # 오늘 할 일의 기본 할 일과 같은 후보·같은 기준·같은 ref (B-3, 2~4차 리뷰)
+    week_end = monday(today) + timedelta(days=6)
+    items = [i | {'window_start': today, 'window_end': week_end}
+             for i in farmlog.drop_known(brief.schedule_items(farm, today), farm, today)]
+    return (FALLBACK_SUMMARY if items else NO_PLAN), items
 
 
 def ensure(farm, today):
-    """이번 주 계획을 돌려준다. 없으면 만든다 (주 1회 LLM). 이미 있으면 LLM을 부르지 않는다."""
+    """이번 주 계획을 돌려준다. 없으면 만든다 (주 1회 LLM). 이미 있으면 LLM을 부르지 않는다.
+    같은 내 농사·같은 주를 두 요청이 동시에 처음 만들면 잠금으로 줄을 세워, 뒤 요청은 앞 요청이 만든 계획을 받는다 (B-4)."""
     existing = current(farm, today)
     if existing:
         return existing
+    week_start = monday(today)
+    with locks.named(f'plan:{farm.id}:{week_start.isoformat()}'):
+        existing = current(farm, today)      # 잠금을 기다리는 동안 앞 요청이 만들었을 수 있다
+        if existing:
+            return existing
+        return _create(farm, today)
+
+
+def _create(farm, today):
     week_start, week_end = monday(today), monday(today) + timedelta(days=6)
     stale = last_week(farm, week_start)
     carried = [i for i in stale if i.carried_count < MAX_WEEK_CARRY]
@@ -153,24 +161,47 @@ def ensure(farm, today):
             logger.warning('plan farm=%s 답 형식 오류', farm.id)
         (summary, items), status = fallback(farm, today), 'FALLBACK'
         usage = {'model': '', 'tool_calls': 0, 'input_tokens': 0, 'output_tokens': 0}
-    rows = [{'title': i.title, 'reason': i.reason, 'sources': i.sources, 'window_start': today, 'window_end': week_end,
-             'carried_count': i.carried_count + 1} for i in carried]
-    titles = {r['title'] for r in rows}
-    new = [t for t in items if t['title'] not in titles][:max(0, MAX_ITEMS - len(rows))]
-    rows += new
-    if not summary or summary == NO_PLAN:     # LLM이 요약을 비웠거나 "없다"고 했는데 넘어온 일이 있을 때
-        summary = (CARRIED_SUMMARY if carried and not new else DEFAULT_SUMMARY) if rows else NO_PLAN
     task_rows = sch.load_rows(farm.item)
     try:
         with transaction.atomic():
+            # LLM을 기다리는 동안 회원이 지난 항목을 끝냈거나 건너뛰었을 수 있다 (B-9).
+            # 저장 직전에 잠그고 다시 읽어, 아직(PLANNED)인 것만 넘긴다. 끝냄·건너뜀을 CARRIED로 덮어쓰지 않는다
+            still = list(PlanItem.objects.select_for_update().filter(pk__in=[i.pk for i in stale], state='PLANNED')
+                         .order_by('-plan__week_start', 'position'))
+            carried = [i for i in still if i.carried_count < MAX_WEEK_CARRY]
+            # LLM을 기다리는 동안 끝냈거나 건너뛴 지난 항목은 LLM이 같은 제목을 새 항목으로 내도 넣지 않는다 (B2-2).
+            # 그 일은 회원이 방금 처리한 것이다. 처리 시점과 상관없는 반복 작업은 막지 않는다 (이 목록만 본다)
+            handled = set(PlanItem.objects.filter(pk__in=[i.pk for i in stale], state__in=['DONE', 'SKIPPED'])
+                          .values_list('title', flat=True))
+            rows, titles = [], set(handled)
+            for i in carried:
+                if i.title not in titles and len(rows) < MAX_ITEMS:
+                    rows.append({'title': i.title, 'reason': i.reason, 'sources': i.sources, 'window_start': today,
+                                 'window_end': week_end, 'carried_count': i.carried_count + 1, 'ref': i.ref})
+                    titles.add(i.title)
+            n_carried = len(rows)
+            for t in items:          # 넘어온 항목과 겹치지 않는 새 항목으로 최대 7개까지 (B-5)
+                if len(rows) >= MAX_ITEMS:
+                    break
+                if t['title'] not in titles:
+                    rows.append(t)
+                    titles.add(t['title'])
+            new = rows[n_carried:]
+            if not summary or summary == NO_PLAN:     # LLM이 요약을 비웠거나 "없다"고 했는데 넘어온 일이 있을 때
+                summary = (CARRIED_SUMMARY if n_carried and not new else DEFAULT_SUMMARY) if rows else NO_PLAN
             plan = WeeklyPlan.objects.create(farm=farm, week_start=week_start, summary=summary, status=status, **usage)
-            PlanItem.objects.filter(pk__in=[i.pk for i in stale]).update(state='CARRIED')
+            PlanItem.objects.filter(pk__in=[i.pk for i in still]).update(state='CARRIED')
             PlanItem.objects.bulk_create([PlanItem(plan=plan, position=n, task_key=farmlog.task_key(r['title'], task_rows), **r)
                                           for n, r in enumerate(rows, 1)])
-    except IntegrityError:     # 같은 주 계획을 동시에 만든 경우 (uk_weekly_plan): 먼저 만든 것을 쓴다
-        return current(farm, today)
+    except IntegrityError:
+        # 같은 주 계획이 이미 있으면(uk_weekly_plan: 잠금을 쓰지 않는 DB에서 동시에 만든 경우) 그것을 쓴다.
+        # 그 밖의 무결성 오류는 감추지 않는다
+        existing = current(farm, today)
+        if existing is None:
+            raise
+        return existing
     logger.info('plan farm=%s week=%s status=%s items=%s carried=%s tool_calls=%s in=%s out=%s', farm.id, week_start,
-                status, len(rows), len(carried), usage['tool_calls'], usage['input_tokens'], usage['output_tokens'])
+                status, len(rows), n_carried, usage['tool_calls'], usage['input_tokens'], usage['output_tokens'])
     return plan
 
 

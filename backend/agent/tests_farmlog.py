@@ -1,5 +1,6 @@
 """농사 일지와 할 일 이월 (2026-12-21, REQ-AGT-004·010). LLM은 tests_brief.fake_llm으로 바꾼다."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from datetime import timezone as dt_timezone
 from unittest import mock
 
 from django.test import Client
@@ -97,6 +98,10 @@ class TodoStateApiTest(Base):
         patcher = mock.patch('agent.views._today_kst', return_value=TODAY)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # 체크 API는 지금 시각 하나에서 한국 날짜를 계산한다 (B-11). TODAY 한낮(한국 12시 = UTC 3시)으로 고정
+        now = mock.patch('agent.views.timezone.now', return_value=datetime(2026, 12, 11, 3, 0, tzinfo=dt_timezone.utc))
+        now.start()
+        self.addCleanup(now.stop)
         b = DailyBrief.objects.create(farm=self.farm, brief_date=TODAY, status='OK', summary='s', trigger='DAILY')
         self.todo = DailyTodo.objects.create(brief=b, position=1, title='전정을 시작하세요', reason='r', sources=[{'title': 'x'}])
         self.url = f'/api/todos/{self.todo.id}'
