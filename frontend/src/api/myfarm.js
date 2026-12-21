@@ -37,8 +37,28 @@ export async function fetchRoadmap(id) {
 }
 
 /**
+ * 이번 주 계획 GET /api/farms/{id}/plan (REQ-AGT-011). 저장된 것만 읽는다 (그 주 첫 오늘 할 일을 만들 때 함께 만든다).
+ * 반환: { data: { farm, plan: { week_start, week_end, status, summary, created_at,
+ *          items: [{ id, title, reason, sources, window_start, window_end, state, carried_count }] } | null }, meta: { today } }
+ */
+export async function fetchPlan(id) {
+  const res = await http.get(`/farms/${id}/plan`)
+  return res.data
+}
+
+/**
+ * 농사 일지 달력 GET /api/farms/{id}/log?month=YYYY-MM (REQ-AGT-012). month를 비우면 이번 달.
+ * 반환: { data: { farm, month, days: [{ date, done: [{ title, task_key }], skipped: [...],
+ *          missed: [{ title, state, carried }], open: [{ title, state }] }] }, meta: { today } }
+ */
+export async function fetchFarmLog(id, month) {
+  const res = await http.get(`/farms/${id}/log`, { params: month ? { month } : {} })
+  return res.data
+}
+
+/**
  * 오늘 할 일 GET /api/briefs/today (REQ-AGT-003). 저장된 것만 읽는다.
- * 반환: { data: [{ farm, brief: { date, status, summary, created_at, todos: [{ id, title, reason, sources, done, done_at }] } | null }],
+ * 반환: { data: [{ farm, brief: { date, status, summary, created_at, todos: [{ id, title, reason, sources, done, done_at, state, carry_count, prompt, window_end }] } | null }],
  *        meta: { today, disclaimer } }
  */
 export async function fetchTodayBriefs() {
@@ -55,6 +75,15 @@ export async function createBrief(farmId) {
 /** 할 일 체크·체크 취소 PATCH /api/todos/{id} (REQ-AGT-004) */
 export async function setTodoDone(id, done) {
   const res = await http.patch(`/todos/${id}`, { done })
+  return res.data.data
+}
+
+/**
+ * 할 일 상태 바꾸기 PATCH /api/todos/{id} (REQ-AGT-010). state: OPEN · DONE · SKIPPED(건너뜀) · POSTPONED(내일로 미룸).
+ * 끝냄·건너뜀은 농사 일지에 남는다. 반환: 할 일 한 건 { id, ..., state, carry_count, prompt }
+ */
+export async function setTodoState(id, state) {
+  const res = await http.patch(`/todos/${id}`, { state })
   return res.data.data
 }
 

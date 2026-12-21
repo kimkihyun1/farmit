@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import http from '@/api/http'
+import { forecastBadge } from '@/utils/searchSelect'
 
 // 관심 품목 고르기 (GET /api/items?q=, docs/api.md 2.2). 회원가입(SCR-002)과 내 정보(SCR-015)가 같이 쓴다.
 // v-model = 고른 품목 [{ item_id, name }]. 서버에는 부모가 item_id 목록(interest_item_ids)으로 보낸다.
@@ -69,6 +70,7 @@ function remove(id) {
       <li v-for="it in selectable" :key="it.item_id">
         <button type="button" @click="add(it)">
           {{ it.name }} <span class="category">{{ it.category }}</span>
+          <span v-if="forecastBadge(it)" class="badge">{{ forecastBadge(it) }}</span>
         </button>
       </li>
     </ul>
@@ -164,5 +166,13 @@ legend {
 .category {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
+}
+.badge {
+  margin-left: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+  font-size: var(--font-size-sm);
+  color: var(--color-primary);
 }
 </style>

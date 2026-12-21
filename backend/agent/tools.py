@@ -6,7 +6,7 @@
 숫자는 모두 DB·계산값 그대로다. LLM은 여기서 만든 글을 설명만 한다.
 """
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -122,7 +122,9 @@ def alerts(farm, today):
         check = checklist_for(e)
         if check:
             lines += [f'- 대비: {x}' for x in check['before']] + [f'- 사후: {x}' for x in check['after']]
-        out.append(_evidence(e.title, lines, e.get_event_type_display(), 'alert', e.source_url))
+        # ref·issued·valid_until은 LLM 없이 만드는 기본 할 일이 쓴다 (원본 사건 식별·발표 시각·대응할 수 있는 마지막 날)
+        out.append({**_evidence(e.title, lines, e.get_event_type_display(), 'alert', e.source_url),
+                    'ref': f'alert:{e.id}', 'issued': when, 'valid_until': when.date() + timedelta(days=ALERT_DAYS - 1)})
     return out
 
 
@@ -153,8 +155,25 @@ def sale_recommendation(farm, today):
     if status != 200 or not (data['results'] or data.get('market_comparison')):
         return []
     notes = [] if farm.expected_volume_kg else ['내 농사에 물량이 없어 100kg 기준으로 계산했다.']
-    return [_evidence(f'{farm.item.name} 판매 추천 계산', [_sales_result_text(data, meta, notes=notes)],
-                      '팜잇 (aT 정산가격·주간 가격 예측)', 'recommendation')]
+    basis, ref, valid_until = _basis(farm, data, meta)
+    title = f'{farm.item.name} 판매 추천 계산' + (f' ({basis})' if basis else '')
+    return [{**_evidence(title, [_sales_result_text(data, meta, notes=notes)], '팜잇 (aT 정산가격·주간 가격 예측)',
+                         'recommendation'), 'basis': basis, 'ref': ref, 'valid_until': valid_until}]
+
+
+def _basis(farm, data, meta):
+    """판매 추천의 원본 자료 → (보여 줄 기준 문구, 식별 ref, 유효 기간 마지막 날). 기본 할 일이 쓴다 (Codex 3차 리뷰).
+    예측 품목: 예측 기준 주(연도 포함)로 식별하고, 마지막 대상 주의 일요일까지 유효하다 (지난 대상 주는 계산에서 이미 빠진다).
+    예측 없는 품목: 정산일로 식별하고, '지금 팔면'이 최근 7일 가격을 쓰므로 정산일 + 6일까지 유효하다."""
+    if meta.get('base_week'):
+        d = date.fromisoformat(meta['base_week'])
+        last = max(date.fromisoformat(r['target_week']) for r in data['results'])
+        return f'{d.month}월 {d.day}일 주 예측 기준', f'sale:{farm.item_id}:{d.isoformat()}', last + timedelta(days=6)
+    if meta.get('date') and any(r['avg_price'] is not None for r in data.get('market_comparison') or []):
+        # 정산일이 있고 그날 가격이 한 곳이라도 있어야 근거가 된다 (시장 목록만 있고 가격이 모두 빈 경우 제외, 4차 리뷰)
+        d = date.fromisoformat(meta['date'])
+        return f'{d.month}월 {d.day}일 가격 기준', f'sale:{farm.item_id}:settle:{d.isoformat()}', d + timedelta(days=6)
+    return '', '', None
 
 
 # 도구 이름 → (LLM에 보여 줄 설명, 함수). K66 에이전트가 이 목록으로 도구를 고른다

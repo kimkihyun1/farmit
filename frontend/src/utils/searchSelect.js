@@ -23,3 +23,12 @@ export function optionSections(options, { query = '', pinned = [], pinnedLabel =
   for (const [label, list] of groups) sections.push({ label, options: list })
   return sections
 }
+
+/**
+ * 품목 이름 옆 예측 표시 (GET /api/items의 is_forecast·forecast_weeks).
+ * 예측 품목이면 '가격 예측 4주'(이번 주 포함 몇 주까지), 주 수를 아직 모르면 '가격 예측', 예측 품목이 아니면 ''.
+ */
+export function forecastBadge(item) {
+  if (!item?.is_forecast) return ''
+  return item.forecast_weeks ? `가격 예측 ${item.forecast_weeks}주` : '가격 예측'
+}

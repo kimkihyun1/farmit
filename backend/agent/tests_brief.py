@@ -20,18 +20,25 @@ from prices.models import Forecast
 from rag import llm
 from rag.dose_filter import DOSE_TOKEN
 
-from . import brief
+from . import brief, farmlog
 from .models import DailyBrief, DailyTodo, MyFarm
 
 TODAY = date(2026, 12, 11)
 
 
-def fake_llm(answer, call=('farm_schedule',)):
-    """run_tools 대역: call의 도구를 실제로 실행(근거 번호가 매겨진다)한 뒤 answer(dict 또는 글자)를 답으로 돌려준다."""
+EMPTY_PLAN = {'summary': '', 'items': []}
+
+
+def fake_llm(answer, call=('farm_schedule',), plan_answer=EMPTY_PLAN):
+    """run_tools 대역: call의 도구를 실제로 실행(근거 번호가 매겨진다)한 뒤 answer(dict 또는 글자)를 답으로 돌려준다.
+    주간 계획 호출(시스템 프롬프트가 plan.SYSTEM)에는 plan_answer를 준다. 기본은 빈 계획 (오늘 할 일만 보는 테스트용)."""
+    from . import plan
+
     def run(system, messages, tools, execute, **kw):
         for name in call:
             execute(name, {})
-        text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+        reply = plan_answer if system == plan.SYSTEM else answer
+        text = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
         return ([llm.LlmResult(text=text, model='claude-haiku-5-5', input_tokens=100, output_tokens=40,
                                cache_read_tokens=50)], [(n, {}) for n in call])
     return mock.patch('rag.llm.run_tools', side_effect=run)
@@ -87,24 +94,25 @@ class GenerateTest(Base):
             return {'title': title, 'reason': '이유', 'sources': [1]}
         with fake_llm({'summary': 's', 'todos': [todo('가'), todo('나')]}):
             b = brief.generate(self.farm, TODAY, 'DAILY')
-        b.todos.filter(title='가').update(done_at=timezone.now())
+        b.todos.filter(title='가').update(state='DONE', done_at=timezone.now())
         with fake_llm({'summary': 's2', 'todos': [todo('가'), todo('다')]}):
             b = brief.generate(self.farm, TODAY, 'WARNING')
         self.assertEqual((b.trigger, b.summary), ('WARNING', 's2'))
         self.assertEqual([(t.title, t.position, t.done_at is not None) for t in b.todos.all()],
                          [('가', 1, True), ('다', 2, False)])
 
-    def test_어제_끝낸_일과_못_끝낸_일을_질문에_넣는다(self):
+    def test_최근_일지와_넘어온_일을_질문에_넣는다(self):
         old = DailyBrief.objects.create(farm=self.farm, brief_date=TODAY - timedelta(days=1), status='OK',
                                         summary='s', trigger='DAILY')
-        DailyTodo.objects.create(brief=old, position=1, title='끝낸 일', reason='r', done_at=timezone.now())
+        done = DailyTodo.objects.create(brief=old, position=1, title='전정을 시작하세요', reason='r')
         DailyTodo.objects.create(brief=old, position=2, title='남은 일', reason='r')
+        farmlog.set_state(done, 'DONE', timezone.now(), TODAY - timedelta(days=1))
         q = brief.question(self.farm, TODAY)
         self.assertIn('오늘: 2026-12-11 (금요일)', q)
         self.assertIn('단계: 재배 중', q)
         self.assertIn('지역: 경상북도 안동시', q)
-        self.assertIn('어제 끝낸 일: 끝낸 일', q)
-        self.assertIn('어제 못 끝낸 일: 남은 일', q)
+        self.assertIn('- 12월 10일: 전정을 시작하세요 (작업: 전정, 했음)', q)
+        self.assertIn('오늘로 넘어온 일 (이미 목록에 있음): 남은 일', q)
 
 
 class BriefApiTest(Base):
@@ -171,9 +179,10 @@ class DailyRunTest(Base):
         return count, run.call_count
 
     def test_없으면_만들고_다시_돌리면_건너뛴다(self):
-        self.assertEqual(self.run_at(7, 40), ({'made': 1, 'fallback': 0, 'failed': 0}, 1))
+        # 그 주 첫 생성: 주간 계획 1회 + 오늘 할 일 1회. 같은 주 다시 만들 때는 오늘 할 일 1회뿐
+        self.assertEqual(self.run_at(7, 40), ({'made': 1, 'fallback': 0, 'failed': 0}, 2))
         self.assertEqual(self.run_at(7, 50), ({'made': 0, 'fallback': 0, 'failed': 0}, 0))
-        self.assertEqual(self.run_at(8, 0, force=True)[0]['made'], 1)
+        self.assertEqual(self.run_at(8, 0, force=True), ({'made': 1, 'fallback': 0, 'failed': 0}, 1))
         self.assertEqual(DailyBrief.objects.count(), 1)
 
     def test_기준_시각_전에_만든_것은_다시_만든다(self):
@@ -201,7 +210,7 @@ class DailyRunTest(Base):
         pear = Item.objects.create(at_code='0602', name='배', category='과실류')
         MyFarm.objects.create(user=self.other, item=pear)
         self.assertEqual(self.run_at(7, 40)[0]['made'], 2)
-        DailyTodo.objects.filter(brief__farm=self.farm).update(done_at=timezone.now())
+        DailyTodo.objects.filter(brief__farm=self.farm).update(state='DONE', done_at=timezone.now())
         event = SpecialEvent.objects.create(
             event_type='WARNING', sido='경상북도', sigungu='안동시', title='안동시 한파주의보 발표',
             occurred_at=datetime(2026, 12, 11, 9, 0, tzinfo=ZoneInfo('Asia/Seoul')), detail={'warning_type': '한파'},
