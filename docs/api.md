@@ -359,7 +359,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 }
 ```
 - 앱 시작 시 호출해서 `200`이면 로그인 상태, `401`이면 비로그인으로 판단한다.
-- `interest_markets`: 관심 시장. 시장 선택 상자에서 ★로 넣고 빼며 목록 맨 위에 보여 준다 (`docs/screens.md` 1절). 가입 응답(`POST /api/auth/signup`)에는 없다.
+- `interest_markets`: 관심 시장. 시장 선택 상자의 ★나 내 정보(SCR-015)의 관심 시장 고르기로 넣고 빼며 목록 맨 위에 보여 준다 (`docs/screens.md` 1절). 가입 응답(`POST /api/auth/signup`)에는 없다.
 - `chat_remaining_today`: 오늘(한국 시간) 남은 채팅 질문 수 = 하루 한도(20) − 오늘 보낸 질문 수 (REQ-NFR-008). 관리자(Django `is_staff`, 테스트·시연용)는 한도가 없어 `null`이고, 채팅 SSE의 `remaining_today`·증상 진단의 `meta.remaining_today`도 `null`이다.
 
 ---
@@ -454,10 +454,11 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 ```json
 {
   "data": [
-    { "item_id": 1, "name": "사과", "category": "과일", "is_storable": true, "is_forecast": true }
+    { "item_id": 1, "name": "사과", "category": "과일", "is_storable": true, "is_forecast": true, "forecast_weeks": 4 }
   ]
 }
 ```
+- `forecast_weeks`: 이번 주를 포함해 몇 주까지 가격을 예측하는지 (2026-12-21 추가). 가장 최근 기준 주 예측(`forecast`)의 최대 `horizon`이다. 품목마다 모델이 달라 2주·4주 등으로 다르다. 예측 품목이 아니거나 아직 예측이 없으면 `null`. 화면은 품목 선택 상자에 "가격 예측 4주"로 보여 준다.
 
 ---
 
@@ -1138,8 +1139,8 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 모두 로그인 필요(`401 NOT_AUTHENTICATED`), 쓰기는 CSRF 필요. **남의 내 농사는 `404 NOT_FOUND`**.
 | 화면 | REQ |
 |---|---|
-| 내 농사 | REQ-AGT-001, 002 |
-| 홈 (오늘 할 일) | REQ-AGT-003, 004, 006 |
+| 내 농사 | REQ-AGT-001, 002, 011, 012 |
+| 홈 (오늘 할 일) | REQ-AGT-003, 004, 006, 010, 011 |
 
 내 농사 모양(목록·생성·수정 응답 공통):
 ```json
@@ -1183,6 +1184,50 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 
 **오류**: `404 NOT_FOUND`
 
+#### `GET /api/farms/{id}/plan` — 이번 주 계획 (REQ-AGT-011, 2026-12-21 추가)
+이번 주(월~일, 한국 날짜) 계획. LLM을 부르지 않고 저장된 것만 읽는다. 계획은 그 주 첫 오늘 할 일을 만들 때(`POST /api/farms/{id}/brief` 또는 아침 배치) 함께 만들어진다. **200**
+```json
+{ "data": { "farm": { "id": 2, "...": "내 농사 모양" },
+    "plan": { "week_start": "2026-12-14", "week_end": "2026-12-20", "status": "OK",
+      "summary": "이번 주는 전정을 시작하고 한파에 대비하세요.", "created_at": "2026-12-14T07:31:02+09:00",
+      "items": [
+        { "id": 7, "title": "정지·전정을 시작하세요", "reason": "농작업일정에서 12월 상순부터 하는 작업입니다.",
+          "sources": [ {"title": "사과 농작업일정 (12월 14일(월) 기준)", "source_label": "농촌진흥청 농사로 농작업일정", "url": "", "source_type": "farm_schedule"} ],
+          "window_start": "2026-12-15", "window_end": "2026-12-18", "state": "PLANNED", "carried_count": 0 } ] } },
+  "meta": { "today": "2026-12-16" } }
+```
+- `plan`: 이번 주 것이 아직 없으면 `null`.
+- `status`: `OK`(에이전트가 만듦) · `FALLBACK`(LLM이 실패해 농작업일정의 지금 작업과 지난주 못 끝낸 일로 만듦).
+- `items`: 최대 7개. 모든 항목에 근거가 있다. `window_start`~`window_end`는 서버가 검증한 권장 시기다: 계획한 날 ~ 그 주 일요일 안 (LLM이 낸 날짜가 그 밖이거나 지난 날짜면 그 항목은 저장하지 않는다).
+- `state`: `PLANNED` 할 예정 · `DONE` 끝냄 · `SKIPPED` 건너뜀 · `CARRIED` 권장 시기가 지나 다음 주로 넘김. 오늘 할 일을 체크·건너뛰면 같이 바뀐다.
+- `carried_count`: 지난주에서 넘어온 횟수 (`0` = 이번 주 처음, 두 번까지 넘긴다).
+- 약제 사용량은 `[사용량: 등록 기준 확인]`으로 바뀌어 온다 (REQ-CHT-005).
+
+**오류**: `404 NOT_FOUND`
+
+#### `GET /api/farms/{id}/log` — 농사 일지 달력 (REQ-AGT-012, 2026-12-21 추가)
+한 달 동안 날짜마다 한 일·건너뛴 일·못 한 일. LLM 없음, 저장된 것만 읽는다.
+| 쿼리 | 필수 | 설명 |
+|---|---|---|
+| `month` | X | `YYYY-MM`, 2000~2100년. 생략하면 이번 달(한국 날짜) |
+
+**200** (기록이 있는 날만, 날짜 순)
+```json
+{ "data": { "farm": { "id": 2, "...": "내 농사 모양" }, "month": "2026-12",
+    "days": [
+      { "date": "2026-12-20",
+        "done": [ {"title": "전정 도구를 점검하세요", "task_key": "전정"} ],
+        "skipped": [ {"title": "관수하세요", "task_key": "관수"} ],
+        "missed": [ {"title": "낙엽을 치우세요", "state": "OPEN", "carried": true} ],
+        "open": [] } ] },
+  "meta": { "today": "2026-12-21" } }
+```
+- `done`·`skipped`: 농사 일지(`farm_log`)에서 그날(`log_date`) 끝냄·건너뜀으로 남은 일. 체크한 날 기준이다.
+- `missed`: 그날 할 일(`daily_todo`) 중 체크하지 않았거나(`OPEN`) 내일로 미룬(`POSTPONED`) 일. 오늘보다 앞선 날만. `carried`가 `true`면 다음 할 일로 넘어간 일이다 (REQ-AGT-010).
+- `open`: 오늘 할 일 중 아직인 일 (오늘은 하루가 남아 못 한 일로 보지 않는다). 다른 날은 `[]`.
+
+**오류**: `400 VALIDATION_ERROR`(`month` 형식이 틀리거나 2000~2100년 밖), `404 NOT_FOUND`
+
 #### `GET /api/briefs/today` — 오늘 할 일 (REQ-AGT-003)
 내 농사마다 오늘(한국 날짜)의 할 일 묶음. 등록한 순서. LLM을 부르지 않고 저장된 것만 읽는다. **200**
 ```json
@@ -1193,25 +1238,36 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
         "todos": [
           { "id": 31, "title": "나무 밑동을 짚이나 보온재로 싸 주세요", "reason": "내일 최저 기온이 -8도로 예보됐습니다.",
             "sources": [ {"title": "경상북도 안동시 날씨와 3일 예보", "source_label": "기상청 초단기실황·단기예보", "url": "", "source_type": "weather"} ],
-            "done": false, "done_at": null } ] } } ],
+            "done": false, "done_at": null, "state": "OPEN", "carry_count": 0, "prompt": null, "window_end": null } ] } } ],
   "meta": { "today": "2026-12-14", "disclaimer": "…참고 정보입니다…" } }
 ```
 - `brief`: 아직 만들어지지 않았으면 `null` (아침 배치 전, 오늘 등록한 내 농사). 이때 화면은 아래 `POST`로 한 번 만든다.
 - `status`: `OK`(에이전트가 만듦) · `FALLBACK`(LLM 호출이 실패해 도구 결과만으로 만든 기본 할 일).
-- `todos`: 최대 5개, 보여 줄 순서대로. 새로 할 일이 없으면 `[]`이고 `summary`에 안내 문장이 온다.
+- `todos`: 최대 5개, 보여 줄 순서대로. 새로 할 일이 없으면 `[]`이고 `summary`에 안내 문장이 온다. 순서는 지난날에서 넘어온 일(REQ-AGT-010) → 이번 주 계획에서 오늘이 권장 시기에 든 일(REQ-AGT-011) → 에이전트가 오늘 새로 만든 일.
+- `window_end`: 주간 계획에서 나온 할 일이면 권장 시기의 끝 날짜(`YYYY-MM-DD`), 아니면 `null` (2026-12-21 추가). 화면은 "12월 18일까지"로 보여 준다.
+- `state`: `OPEN` 아직 · `DONE` 끝냄 · `SKIPPED` 건너뜀 · `POSTPONED` 내일로 미룸. `done`은 `state == "DONE"`과 같다 (예전 화면 호환).
+- `carry_count`: 넘어온 횟수. `0`이면 오늘 새로 만든 일, `1`이면 어제부터.
+- `prompt`: 화면이 물어볼 것. `null` · `ASK_DONE`(처음 넘어온 일: "어제 하셨나요?") · `CONFIRM`(두 번 이상 넘어온 일: "미룰까요 / 건너뛸까요?"). 회원이 미룸을 고른 일은 다시 묻지 않는다(`null`).
+- 넘기는 규칙(서버, LLM 없음): 가장 최근 지난 날의 `OPEN`·`POSTPONED` 할 일을 오늘로 복사한다. 한 할 일은 한 번만 넘어간다. `OPEN`인 채로 세 번 넘어온 일과, 제목에 날짜가 박힌 `OPEN` 일(`12월 7주`·`12월 7일 주`·`12월 20일`·오늘·내일·모레·이번 주)은 넘기지 않는다 (그날 할 일이라서. 회원이 미룬 일은 넘긴다). 주간 계획에서 나온 일은 제목 대신 권장 시기로 정한다: 오늘이 `window_end` 이하면 넘기고(미룸·세 번 규칙은 같다), 지났으면 넘기지 않는다(다음 주 계획 맨 앞으로 들어간다). LLM이 실패해 `FALLBACK`이어도 넘어온 일과 계획 항목은 들어간다.
+- LLM 실패 때 자료로 만든 특보 대응·판매 추천 할 일은 원본 자료의 유효 기간(`daily_todo.valid_until`: 특보 발표일 + 6일, 판매 추천은 마지막 대상 주의 일요일 또는 정산일 + 6일)으로 넘긴다. 제목 속 발표일·기준 주는 보여 주기용이라 위의 제목 날짜 규칙을 쓰지 않는다. 기간이 지난 자료로는 넘기지도 새로 만들지도 않는다 (2026-12-21, REQ-AGT-010).
 - `sources`: 이 할 일이 나온 근거. `source_type`은 `farm_schedule`·`weekly_farm_info`·`weather`·`alert`·`price_fact`·`recommendation`. 근거가 없는 할 일은 없다.
 - 약제 사용량은 채팅과 같이 `[사용량: 등록 기준 확인]`으로 바뀌어 온다 (REQ-CHT-005).
 
 #### `POST /api/farms/{id}/brief` — 오늘 할 일 만들기
 오늘 것이 없을 때만 에이전트를 돌려 만든다(수 초 걸린다). 이미 있으면 다시 만들지 않고 그대로 돌려준다 (비용 보호: 내 농사 하나에 하루 한 번).
-**201**(새로 만듦) 또는 **200**(이미 있음) `data` = 위 `brief` 모양. **오류**: `404 NOT_FOUND`
+같은 내 농사를 다른 탭·아침 배치가 동시에 만들고 있으면 그것이 끝나기를 기다렸다가(최대 120초) 만든 것을 돌려준다. LLM은 한 번만 부른다 (2026-12-21 추가, MySQL 이름 잠금).
+**201**(새로 만듦) 또는 **200**(이미 있음·다른 요청이 만듦) `data` = 위 `brief` 모양. **오류**: `404 NOT_FOUND`, `503 SERVICE_UNAVAILABLE`(다른 요청이 120초 넘게 만들고 있음)
 
-#### `PATCH /api/todos/{id}` — 할 일 체크 (REQ-AGT-004)
+#### `PATCH /api/todos/{id}` — 할 일 체크·건너뜀·미룸 (REQ-AGT-004, 010)
 | 본문 | 필수 | 설명 |
 |---|---|---|
-| `done` | O | `true` 끝냄 · `false` 체크 취소 |
+| `state` | 둘 중 하나 | `DONE` 끝냄 · `OPEN` 되돌리기 · `SKIPPED` 건너뜀 · `POSTPONED` 내일로 미룸 (2026-12-21 추가) |
+| `done` | 둘 중 하나 | 예전 방식. `true` = `DONE`, `false` = `OPEN`. `state`가 있으면 `state`를 따른다 |
 
-**200** `data` = 할 일 한 건(`todos`의 원소 모양). 남의 할 일은 `404`. **오류**: `400 VALIDATION_ERROR`, `404 NOT_FOUND`
+- `DONE`·`SKIPPED`로 바꾸면 농사 일지(`farm_log`, source `AUTO`)에 오늘 날짜(체크한 시각의 한국 날짜)로 남고, `OPEN`·`POSTPONED`로 바꾸면 그 일지를 지운다. 같은 값으로 다시 보내도 일지는 한 건이다.
+- 주간 계획에서 나온 할 일이면 그 계획 항목의 `state`도 `DONE`·`SKIPPED`로, 되돌리면 `PLANNED`로 바뀐다 (이미 다음 주로 넘긴 `CARRIED`는 그대로).
+
+**200** `data` = 할 일 한 건(`todos`의 원소 모양). 남의 할 일은 `404`. **오류**: `400 VALIDATION_ERROR`(둘 다 없음, 없는 `state`), `404 NOT_FOUND`
 
 #### `POST /api/todos/{id}/explain` — 할 일 방법 설명 (REQ-AGT-006)
 할 일을 누르면 그 일을 **어떻게 하는지** 재배 자료(RAG)에서 찾아 쉬운 말로 설명한다. 본문 없음. 남의 할 일은 `404`. **200**

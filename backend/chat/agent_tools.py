@@ -238,6 +238,9 @@ def my_todos(ctx, inp):
             for t in todos:
                 if t.done_at and not include_done:
                     continue
+                if t.state in ('SKIPPED', 'POSTPONED'):     # 회원이 건너뛰거나 내일로 미룬 일은 오늘 권하지 않는다
+                    lines.append(f"- {t.get_state_display()}: {t.title} (오늘 하라고 하지 않는다)")
+                    continue
                 labels = ', '.join(dict.fromkeys(s['source_label'] for s in t.sources))
                 lines.append(f"- {'끝냄' if t.done_at else '아직 안 함'}: {t.title} / 왜 오늘인지: {t.reason} / 나온 자료: {labels}")
             if not todos:
