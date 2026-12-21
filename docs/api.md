@@ -1236,6 +1236,86 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 
 ---
 
+### 2.12 커뮤니티 (읽기는 전체, 쓰기는 회원)
+
+회원끼리 소통하는 게시판 두 개 (2026-12-21 추가, REQ-COM-001~004). `board`: `FREE`(자유) · `SUGGEST`(건의사항).
+읽기(목록·상세)는 비회원도 된다. 쓰기는 로그인 필요(`401 NOT_AUTHENTICATED`)이고 CSRF가 필요하다.
+글은 모두 공개라 존재를 숨기지 않는다. 없는 글·댓글은 `404 NOT_FOUND`.
+- 남의 글을 고치거나 지우면 `403 FORBIDDEN`, 남의 댓글을 지우면 `403 FORBIDDEN`
+- 댓글 수정 API는 없다 (`PATCH /api/community/comments/{id}`는 `405 METHOD_NOT_ALLOWED`)
+- 관리자 = Django `is_staff`. 관리자는 남의 글·댓글을 지울 수 있고(운영), 건의사항에 상태와 답변을 단다. **남의 글 원문(제목·본문)은 고칠 수 없다**
+- 커뮤니티 글·댓글은 Django 관리 화면(`/admin`)에 올리지 않는다 (관리 화면으로 원문·글쓴이·게시판을 바꿔 위 규칙을 우회하지 못하게, 2026-12-21)
+
+| 화면 | REQ |
+|---|---|
+| 커뮤니티 글 목록 (SCR-020) | REQ-COM-001, 004 |
+| 글 상세 (SCR-021) | REQ-COM-001~004 |
+| 글 쓰기·수정 (SCR-022) | REQ-COM-001, 002 |
+
+- `author`: 글쓴이 표시 이름. 로그인 아이디를 그대로 보여 주지 않으려고 앞 일부만 보이고 나머지는 `*`로 가린다(예: `plan_test` → `pla******`). 관리자가 쓴 글·댓글은 `운영자`.
+- `is_mine`: 지금 로그인한 회원이 쓴 것인지 (비회원은 늘 `false`). `can_delete`: 내 것이거나 내가 관리자면 `true`. 화면이 수정·삭제 버튼을 보일지 정할 때 쓴다. `can_answer`(상세만): 건의사항 글이고 내가 관리자면 `true`. 화면이 상태·답변 입력 칸을 보일지 정할 때 쓴다.
+- 건의사항 `status`: `RECEIVED`(접수) · `REVIEWING`(검토 중) · `DONE`(반영) · `HOLD`(보류). 새 건의는 `RECEIVED`. 자유 글은 `status`·`status_label`·`answer`·`answered_at`이 `null`.
+
+#### `GET /api/community/posts` — 글 목록 (전체)
+쿼리: `board`(필수, `FREE`·`SUGGEST`), `page`, `size`(1.3절). 최신순. 값이 잘못되면 `400 INVALID_PARAMETER`. **200**
+```json
+{ "data": [ { "id": 12, "board": "SUGGEST", "title": "가격 차트를 크게 보고 싶어요", "author": "pla******",
+    "comment_count": 2, "status": "RECEIVED", "status_label": "접수", "has_answer": false,
+    "created_at": "2026-12-21T10:00:00+09:00" } ],
+  "meta": { "page": 1, "size": 20, "total": 1 } }
+```
+
+#### `POST /api/community/posts` — 글 쓰기 (회원)
+| 본문 | 필수 | 설명 |
+|---|---|---|
+| `board` | O | `FREE`·`SUGGEST` |
+| `title` | O | 1~100자 (앞뒤 공백 제거) |
+| `content` | O | 1~5,000자 |
+
+**201** `data` = 글 상세 모양. **오류**: `400 VALIDATION_ERROR`(`details`에 필드별), `401`
+
+#### `GET /api/community/posts/{id}` — 글 상세 (전체)
+**200**
+```json
+{ "data": { "id": 12, "board": "SUGGEST", "title": "가격 차트를 크게 보고 싶어요", "content": "휴대폰에서 ...",
+    "author": "pla******", "is_mine": true, "can_delete": true, "can_answer": false,
+    "status": "DONE", "status_label": "반영", "answer": "다음 배포에 반영했습니다.",
+    "answered_at": "2026-12-22T09:00:00+09:00",
+    "created_at": "2026-12-21T10:00:00+09:00", "updated_at": "2026-12-22T09:00:00+09:00",
+    "edited_at": "2026-12-21T10:05:00+09:00",
+    "comments": [ { "id": 3, "content": "저도요", "author": "abc***", "is_mine": false, "can_delete": false,
+        "created_at": "2026-12-21T11:00:00+09:00" } ] } }
+```
+- `comments`: 오래된 순, 페이지 없음. **오류**: `404`
+- `edited_at`: 글쓴이가 제목·본문을 실제로 바꾼 마지막 시각. 고친 적 없으면 `null`. 화면의 "수정됨"은 이 값으로 정한다. 관리자의 상태·답변 저장이나 같은 내용 다시 저장은 바꾸지 않는다 (2026-12-21 추가)
+- `updated_at`: 글이 마지막으로 바뀐 시각 (상태·답변 포함)
+
+#### `PATCH /api/community/posts/{id}` — 글 수정 (글쓴이만)
+`title`, `content`만 바꿀 수 있다. 둘 중 하나는 있어야 하고, 길이 규칙은 쓰기와 같다. 그 밖의 필드(`board`·`status`·`answer` 등)는 무시하며, 그것만 보내거나 빈 본문(`{}`)이면 `400 VALIDATION_ERROR`.
+내용이 그대로면 저장하지 않는다(`edited_at`도 그대로). 제목·본문만 저장하므로 같은 때 관리자가 저장한 상태·답변을 덮어쓰지 않는다.
+**200** `data` = 글 상세 모양. **오류**: `400`, `401`, `403 FORBIDDEN`(남의 글. 관리자도 남의 글은 못 고친다), `404`(없거나 그사이 지워진 글)
+
+#### `DELETE /api/community/posts/{id}` — 글 삭제 (글쓴이·관리자)
+댓글도 같이 지워진다. **204**. **오류**: `401`, `403`, `404`
+
+#### `PATCH /api/community/posts/{id}/answer` — 건의사항 상태·답변 (관리자)
+| 본문 | 필수 | 설명 |
+|---|---|---|
+| `status` | X | `RECEIVED`·`REVIEWING`·`DONE`·`HOLD` |
+| `answer` | X | 0~2,000자. 빈 문자열이면 답변을 지운다 |
+
+둘 중 하나는 있어야 한다. 답변을 새로 쓰거나 바꾸면 `answered_at`이 지금 시각이 된다. 상태·답변만 저장하므로 같은 때 글쓴이가 고친 제목·본문을 덮어쓰지 않고, `edited_at`도 바꾸지 않는다. **200** `data` = 글 상세 모양. **오류**: `400`(자유 글이거나 값이 틀림), `401`, `403`(관리자가 아님), `404`
+
+#### `POST /api/community/posts/{id}/comments` — 댓글 쓰기 (회원)
+본문 `content`(1~1,000자). **201** `data` = 댓글 모양(상세의 `comments` 한 줄). **오류**: `400`, `401`, `404`
+
+#### `DELETE /api/community/comments/{id}` — 댓글 삭제 (글쓴이·관리자)
+**204**. **오류**: `401`, `403`, `404`
+
+- 신고·금칙어·좋아요·사진 첨부는 하지 않는다 (2026-12-21 범위 결정. 운영은 관리자 삭제로 한다).
+
+---
+
 ## 3. 2주차 이후 API (주소 목록)
 
 상세는 해당 주차 시작 전에 이 문서에 추가한다.
