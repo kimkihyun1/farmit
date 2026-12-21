@@ -165,7 +165,7 @@ onMounted(load)
 
       <LoadingSpinner
         v-if="making.has(selected.farm.id)"
-        :label="`${selected.farm.item_name}의 오늘 할 일을 정리하는 중… (10초쯤 걸려요)`"
+        :label="`${selected.farm.item_name}의 오늘 할 일을 정리하는 중…`"
       />
       <p v-else-if="!selected.brief" class="hint" role="alert">
         오늘 할 일을 만들지 못했습니다.
@@ -216,7 +216,7 @@ onMounted(load)
               {{ t.how?.open ? '설명 접기' : '어떻게 하나요?' }}
             </button>
             <div v-if="t.how?.open" class="how">
-              <LoadingSpinner v-if="t.how.loading" size="sm" label="재배 자료에서 방법을 찾는 중… (10초쯤 걸려요)" />
+              <LoadingSpinner v-if="t.how.loading" size="sm" label="재배 자료에서 방법을 찾는 중…" />
               <p v-else-if="t.how.error" class="hint" role="alert">{{ t.how.error }}</p>
               <template v-else-if="t.how.data">
                 <p v-if="!t.how.data.explanation" class="hint">{{ t.how.data.message }}</p>
