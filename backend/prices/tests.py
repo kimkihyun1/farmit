@@ -202,7 +202,20 @@ class MarketItemApiTest(PriceApiBase):
         res = self.client.get('/api/items', {'q': '사'})
         self.assertEqual([i['name'] for i in res.json()['data']], ['사과'])
         self.assertEqual(set(res.json()['data'][0]),
-                         {'item_id', 'name', 'category', 'is_storable', 'is_forecast'})
+                         {'item_id', 'name', 'category', 'is_storable', 'is_forecast', 'forecast_weeks'})
+
+    def test_items_forecast_weeks_from_latest_forecast(self):
+        def fc(base_week, horizon):
+            Forecast.objects.create(item=self.apple, market=self.m1, base_week=base_week, horizon=horizon,
+                                    target_week=base_week + timedelta(weeks=horizon - 1), pred_price=3000,
+                                    lower80=2700, upper80=3300, model_version='v1', created_at=utc(2026, 1, 1))
+        self.assertIsNone(self.client.get('/api/items', {'q': '사과'}).json()['data'][0]['forecast_weeks'])  # 예측 없음
+        for h in (1, 2, 3, 4):
+            fc(date(2026, 10, 26), h)               # 지난 기준 주는 4주까지
+        for h in (1, 2):
+            fc(date(2026, 11, 2), h)                # 가장 최근 기준 주는 2주까지 → 2
+        data = {i['name']: i['forecast_weeks'] for i in self.client.get('/api/items').json()['data']}
+        self.assertEqual(data, {'사과': 2, '배': None})
 
     def test_items_excludes_hidden(self):
         Item.objects.create(at_code='0699', name='기타', category='과일', is_hidden=True)

@@ -1,7 +1,8 @@
-from django.db.models import Q
+from django.db.models import Max, Q
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 
 from api.responses import error, ok
+from prices.models import Forecast
 
 from .models import Item, Market
 
@@ -57,6 +58,21 @@ def items(request):
         qs = qs.filter(name__icontains=q)
     if forecast:
         qs = qs.filter(is_forecast=True)
+    weeks = forecast_weeks()
     data = [{'item_id': i.item_id, 'name': i.name, 'category': i.category,
-             'is_storable': i.is_storable, 'is_forecast': i.is_forecast} for i in qs]
+             'is_storable': i.is_storable, 'is_forecast': i.is_forecast,
+             'forecast_weeks': weeks.get(i.item_id) if i.is_forecast else None} for i in qs]
     return ok(data)
+
+
+def forecast_weeks():
+    """품목별 '이번 주 포함 몇 주까지 예측하나' = 가장 최근 기준 주 예측의 최대 horizon. {item_id: 주 수}.
+    모델마다 1~4주로 다르다(ml/config의 horizons). 설정이 아니라 실제로 저장된 예측을 읽어 화면과 어긋나지 않게 한다.
+    예측이 아직 없는 품목은 빠진다."""
+    latest = Forecast.objects.values('item_id').annotate(week=Max('base_week'))
+    if not latest:
+        return {}
+    cond = Q()
+    for r in latest:
+        cond |= Q(item_id=r['item_id'], base_week=r['week'])
+    return dict(Forecast.objects.filter(cond).values('item_id').annotate(h=Max('horizon')).values_list('item_id', 'h'))

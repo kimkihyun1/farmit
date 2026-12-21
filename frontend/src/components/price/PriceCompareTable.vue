@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import http from '@/api/http'
 import InfoTip from '@/components/common/InfoTip.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import InterestMarketStar from '@/components/common/InterestMarketStar.vue'
 import SortTh from '@/components/common/SortTh.vue'
 import { addDays, todayKst } from '@/utils/dates'
 import { nextSort, sortRows } from '@/utils/tableSort'
@@ -89,7 +90,7 @@ const fmt = (v) => Math.round(v).toLocaleString('ko-KR')
       <tbody>
         <tr v-for="r in sortedRows" :key="r.market_id" :class="{ selected: r.market_id === selectedMarketId }">
           <th scope="row">
-            {{ r.market_name }}
+            {{ r.market_name }}<InterestMarketStar :market-id="r.market_id" />
             <span v-if="r.avg_price != null && r.avg_price === maxPrice" class="badge badge--primary">가장 높음</span>
             <span v-else-if="r.avg_price != null && r.avg_price === minPrice" class="badge">가장 낮음</span>
           </th>

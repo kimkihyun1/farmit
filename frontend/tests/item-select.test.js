@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toggleInterestIds } from '@/utils/interest'
-import { optionSections } from '@/utils/searchSelect'
+import { forecastBadge, optionSections } from '@/utils/searchSelect'
 
 const OPTIONS = [
   { value: 1, label: '콩', group: '두류' },
@@ -56,5 +56,13 @@ describe('toggleInterestIds — ★ 누르기', () => {
   it('이미 5개면 더 넣지 않는다 (null), 빼는 것은 된다', () => {
     expect(toggleInterestIds([1, 2, 3, 4, 5], 6)).toBeNull()
     expect(toggleInterestIds([1, 2, 3, 4, 5], 5)).toEqual([1, 2, 3, 4])
+  })
+})
+
+describe('품목 예측 표시', () => {
+  it('예측 품목은 몇 주까지인지, 주 수를 모르면 이름만, 아니면 빈 글자', () => {
+    expect(forecastBadge({ is_forecast: true, forecast_weeks: 4 })).toBe('가격 예측 4주')
+    expect(forecastBadge({ is_forecast: true, forecast_weeks: null })).toBe('가격 예측')
+    expect(forecastBadge({ is_forecast: false, forecast_weeks: null })).toBe('')
   })
 })
