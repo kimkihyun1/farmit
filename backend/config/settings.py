@@ -168,8 +168,26 @@ REST_FRAMEWORK = {
     # 테스트는 프록시 없이 직접 부르므로 배포 컨테이너(NUM_PROXIES=1)에서 돌려도 0으로 둔다
     'NUM_PROXIES': 0 if sys.argv[1:2] == ['test'] else int(os.environ.get('NUM_PROXIES', '0')),
     'DEFAULT_THROTTLE_RATES': {'glossary': os.environ.get('GLOSSARY_RATE', '30/min'),
+                               'email_code': os.environ.get('EMAIL_CODE_RATE', '30/hour'),
+                               'account_recovery': os.environ.get('ACCOUNT_RECOVERY_RATE', '10/hour'),
                                'sell_now_guest': os.environ.get('SELL_NOW_GUEST_RATE', '20/min')},
 }
+
+
+# ── 메일 (비밀번호 재설정·아이디 찾기) ──────────────────────────
+# 기본은 콘솔 출력이라 SMTP 없이 개발할 수 있다. 운영은 .env에 EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend와
+# EMAIL_HOST 등을 채운다.
+EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND') or 'django.core.mail.backends.console.EmailBackend'
+EMAIL_HOST = os.environ.get('EMAIL_HOST') or 'localhost'
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT') or 587)
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER') or ''
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD') or ''
+EMAIL_USE_TLS = (os.environ.get('EMAIL_USE_TLS') or 'True') == 'True'
+EMAIL_TIMEOUT = 10  # 메일 서버가 느려도 요청이 오래 붙잡히지 않게
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL') or 'FarmIT <noreply@farmit.local>'
+# 재설정 링크의 앞부분. 메일을 받는 사람이 열 수 있는 프론트 주소여야 한다
+FRONTEND_BASE_URL = (os.environ.get('FRONTEND_BASE_URL') or 'http://localhost:5173').rstrip('/')
+PASSWORD_RESET_TIMEOUT = 30 * 60  # 재설정 링크 유효 시간(초). 비밀번호를 바꾸면 그 전에 보낸 링크도 무효가 된다
 
 
 # ── RAG·LLM (Y12) ──────────────────────────────────────────────

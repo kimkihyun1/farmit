@@ -189,6 +189,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 ```json
 {
   "username": "farmer01",
+  "email": "farmer01@example.com",
   "password": "apple2026!",
   "password_confirm": "apple2026!",
   "sido": "충청북도",
@@ -202,6 +203,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | 필드 | 필수 | 규칙 |
 |---|---|---|
 | `username` | O | 영문 소문자·숫자 4~20자 |
+| `email` | O | 이메일 형식. 대소문자 구분 없이 하나에 계정 하나 (겹치면 `400`). 소문자로 저장. **인증번호로 확인을 마친 이메일만** 받는다 (아래 `POST /api/auth/email-code`) |
 | `password` | O | 8자 이상, 영문·숫자 포함 |
 | `password_confirm` | O | `password`와 같아야 함 |
 | `sido`, `sigungu` | O | 시군 단위까지 |
@@ -224,7 +226,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 }
 ```
 
-**오류**: `400 VALIDATION_ERROR`(규칙 위반·약관 미동의·없는 품목 ID), `409 DUPLICATE_USERNAME`
+**오류**: `400 VALIDATION_ERROR`(규칙 위반·약관 미동의·없는 품목 ID), `400 EMAIL_NOT_VERIFIED`(이메일 인증 안 함·30분 지남), `409 DUPLICATE_USERNAME`
 
 ---
 
@@ -255,6 +257,74 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 
 ---
 
+#### `POST /api/auth/email-code` — 이메일 인증번호 보내기
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 전체 | SCR-002 회원가입, SCR-015 내 정보(이메일 등록·변경) | REQ-USR-001 |
+
+**요청** `{ "email": "farmer01@example.com" }`
+
+**204** — 6자리 숫자를 메일로 보낸다. 유효 5분. 서버 캐시에만 두고 DB에는 저장하지 않는다.
+- 같은 이메일은 1분에 한 번 (`429 EMAIL_CODE_COOLDOWN`), 1시간에 5번까지 (`429 TOO_MANY_EMAIL_CODES`). 접속 주소별로도 1시간에 30회 (`429`, 환경변수 `EMAIL_CODE_RATE`).
+- 새 번호를 받으면 이전에 한 인증은 무효가 된다.
+
+**오류**: `400 VALIDATION_ERROR` (이메일 형식, 이미 다른 회원이 쓰는 이메일), `429`
+
+---
+
+#### `POST /api/auth/email-code/verify` — 이메일 인증번호 확인
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 전체 | SCR-002, SCR-015 | REQ-USR-001 |
+
+**요청** `{ "email": "farmer01@example.com", "code": "123456" }`
+
+**204** — 인증됨. **30분 안에** 그 이메일로 가입(`POST /api/auth/signup`)이나 내 정보 수정(`PATCH /api/users/me`)을 마쳐야 하고, 한 번 쓰면 다시 인증해야 한다.
+
+**오류**: `400 INVALID_EMAIL_CODE` (번호가 다름), `400 EMAIL_CODE_EXPIRED` (5분 지남, 또는 5번 틀려서 번호가 지워짐 → 다시 받기), `400 VALIDATION_ERROR` (6자리 숫자가 아님), `429`
+
+---
+
+#### `POST /api/auth/find-username` — 아이디 찾기
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 전체 | 로그인 화면의 '아이디 찾기' | REQ-USR-002 |
+
+**요청** `{ "email": "farmer01@example.com" }`
+
+**204** — 가입된 이메일이면 아이디를 메일로 보낸다. **가입 여부와 상관없이 같은 204**로 답한다 (이메일이 가입됐는지 알아내지 못하게). 화면에는 아이디를 보여 주지 않는다.
+- 같은 이메일은 1시간에 3통까지만 보낸다 (초과해도 204, 메일만 안 간다). 접속 주소별로도 1시간에 10회 (`429`, 환경변수 `ACCOUNT_RECOVERY_RATE`).
+
+**오류**: `400 VALIDATION_ERROR` (이메일 형식), `429`
+
+---
+
+#### `POST /api/auth/password-reset` — 비밀번호 재설정 요청
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 전체 | 로그인 화면의 '비밀번호 찾기' | REQ-USR-002 |
+
+**요청** `{ "email": "farmer01@example.com" }`
+
+**204** — 가입된 이메일이면 `{FRONTEND_BASE_URL}/password-reset/confirm?uid=...&token=...` 링크를 메일로 보낸다. 유효 30분, 한 번 쓰거나 비밀번호가 바뀌면 무효. 가입 여부와 상관없이 같은 204이고, 횟수 제한은 아이디 찾기와 같다.
+
+**오류**: `400 VALIDATION_ERROR`, `429`
+
+---
+
+#### `POST /api/auth/password-reset/confirm` — 비밀번호 재설정
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 전체 | 메일 링크로 여는 재설정 화면 | REQ-USR-002 |
+
+**요청** `{ "uid": "...", "token": "...", "new_password": "apple2026!", "new_password_confirm": "apple2026!" }` — 비밀번호 규칙은 가입과 같다.
+
+**204** — 비밀번호를 바꾼다. 걸려 있던 로그인 잠금도 풀린다. 자동 로그인은 하지 않는다.
+
+**오류**: `400 VALIDATION_ERROR`, `400 INVALID_RESET_TOKEN` (만료·이미 사용·변조), `429`
+
+---
+
 #### `POST /api/auth/logout` — 로그아웃
 | 인증 | 화면 | REQ |
 |---|---|---|
@@ -276,6 +346,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
   "data": {
     "id": 12,
     "username": "farmer01",
+    "email": "farmer01@example.com",
     "sido": "충청북도",
     "sigungu": "충주시",
     "interest_items": [{ "item_id": 1, "name": "사과" }],
@@ -311,6 +382,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 
 | 필드 | 규칙 |
 |---|---|
+| `email` | 이메일 형식, 다른 회원이 쓰는 이메일이면 400. 이메일이 없는 옛 회원은 여기서 등록한다. 바꾸거나 처음 등록할 때는 인증번호 확인이 먼저다 (`400 EMAIL_NOT_VERIFIED`). 지금 이메일을 그대로 보내는 건 괜찮다 |
 | `interest_item_ids` | 품목 ID 목록 (최대 5개). 보낸 목록으로 통째로 바꾼다 (빈 목록 = 모두 해제) |
 | `interest_market_ids` | 시장 ID 목록 (최대 5개). 보낸 목록으로 통째로 바꾼다 (빈 목록 = 모두 해제). 없는 시장이 있으면 400 |
 | `transport_cost_per_km`, `storage_cost_per_week` | 0 이상 정수 |
