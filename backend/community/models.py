@@ -17,7 +17,9 @@ class Post(models.Model):
     answer = models.TextField(null=True, blank=True)       # 관리자 답변 (건의사항만)
     answered_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)   # UTC
-    updated_at = models.DateTimeField(auto_now=True)
+    updated_at = models.DateTimeField(auto_now=True)       # 마지막으로 바뀐 시각 (답변·상태 포함)
+    # edited_at: 글쓴이가 제목·본문을 실제로 바꾼 마지막 시각. NULL = 고친 적 없음 (화면의 '수정됨', Codex 리뷰 C-3)
+    edited_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'community_post'

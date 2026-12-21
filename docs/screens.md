@@ -147,8 +147,8 @@ flowchart LR
 | 화면 ID | 화면명 | 접근 | 보여 줄 정보 | 사용자 동작 | 필요한 API | 관련 REQ |
 |---|---|---|---|---|---|---|
 | SCR-020 | 커뮤니티 글 목록 (자유 · 건의사항) | 전체 | 게시판 이름과 한 줄 설명(자유: 농사 이야기를 자유롭게 나누는 곳 / 건의사항: 팜잇을 쓰며 불편한 점·바라는 점을 남기는 곳), 글 목록(제목·댓글 수·글쓴이(아이디 일부 가림)·날짜, 건의사항은 처리 상태 배지와 "답변" 표시), 페이지 번호(20개씩). 글이 없으면 안내 문장 | 글 열기, 글쓰기(비회원은 로그인 안내 → 로그인 뒤 돌아옴), 페이지 이동 | `GET /api/community/posts` | REQ-COM-001, 004 |
-| SCR-021 | 글 상세 | 전체 | 게시판·제목·글쓴이·날짜(고쳤으면 "수정됨"), 본문, 건의사항은 처리 상태와 운영자 답변(답변 시각), 댓글 목록(오래된 순) | 목록으로, 내 글 수정·삭제(삭제는 확인 후), 댓글 쓰기(회원, 비회원은 로그인 안내)·내 댓글 삭제. 관리자는 남의 글·댓글 삭제, 건의사항 상태·답변 저장 | `GET·PATCH·DELETE /api/community/posts/{id}`, `PATCH /api/community/posts/{id}/answer`, `POST /api/community/posts/{id}/comments`, `DELETE /api/community/comments/{id}` | REQ-COM-001~004 |
-| SCR-022 | 글 쓰기·수정 | 회원 | 게시판 이름, 제목(100자)·본문(5,000자) 입력 칸과 남은 글자 수, 입력 오류 안내 | 저장(상세로 이동), 취소 | `POST /api/community/posts`, `PATCH /api/community/posts/{id}` | REQ-COM-001, 002 |
+| SCR-021 | 글 상세 | 전체 | 게시판·제목·글쓴이·날짜(글쓴이가 제목·본문을 고쳤으면 "수정됨". 관리자 답변·상태 변경은 해당 없음), 다른 게시판 주소로 열면 그 글의 게시판 주소로 바꿔 보여 준다, 본문, 건의사항은 처리 상태와 운영자 답변(답변 시각), 댓글 목록(오래된 순) | 목록으로, 내 글 수정·삭제(삭제는 확인 후), 댓글 쓰기(회원, 비회원은 로그인 안내)·내 댓글 삭제. 관리자는 남의 글·댓글 삭제, 건의사항 상태·답변 저장 | `GET·PATCH·DELETE /api/community/posts/{id}`, `PATCH /api/community/posts/{id}/answer`, `POST /api/community/posts/{id}/comments`, `DELETE /api/community/comments/{id}` | REQ-COM-001~004 |
+| SCR-022 | 글 쓰기·수정 | 회원 | 게시판 이름(수정은 그 글의 실제 게시판. 다른 게시판 주소로 열면 맞는 주소로 바꾼다), 제목(100자)·본문(5,000자) 입력 칸과 남은 글자 수, 입력 오류 안내 | 저장(상세로 이동), 취소 | `POST /api/community/posts`, `PATCH /api/community/posts/{id}` | REQ-COM-001, 002 |
 
 ---
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOARD_LIST, statusClass } from '@/constants/community'
-import { boardRoute, isEdited, pageCount, pageFromQuery, pageWindow } from '@/utils/community'
+import { boardRoute, isEdited, latestOnly, pageCount, pageFromQuery, pageWindow } from '@/utils/community'
 
 describe('커뮤니티 (SCR-020~022)', () => {
   it('게시판은 자유·건의사항 두 개, 서버 값과 주소', () => {
@@ -30,10 +30,18 @@ describe('커뮤니티 (SCR-020~022)', () => {
     for (const v of [undefined, '', '0', '-1', '1.5', 'abc']) expect(pageFromQuery(v)).toBe(1)
   })
 
-  it('저장 시각이 1분 이상 차이 나야 수정됨', () => {
+  it('수정됨은 서버가 원문 수정 시각(edited_at)을 줄 때만 (답변으로 updated_at만 바뀐 글은 아님)', () => {
     const created_at = '2026-12-21T10:00:00+09:00'
-    expect(isEdited({ created_at, updated_at: '2026-12-21T10:00:00.300+09:00' })).toBe(false)
-    expect(isEdited({ created_at, updated_at: '2026-12-21T10:05:00+09:00' })).toBe(true)
+    expect(isEdited({ created_at, updated_at: '2026-12-21T11:00:00+09:00', edited_at: null })).toBe(false)
+    expect(isEdited({ created_at, updated_at: created_at, edited_at: '2026-12-21T10:00:20+09:00' })).toBe(true)
+  })
+
+  it('늦게 온 지난 요청은 반영하지 않는다', () => {
+    const next = latestOnly()
+    const first = next()
+    expect(first()).toBe(true)
+    const second = next()
+    expect([first(), second()]).toEqual([false, true])
   })
 
   it('반영 상태만 강조 배지', () => {

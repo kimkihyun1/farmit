@@ -1,15 +1,3 @@
-from django.contrib import admin
-
-from .models import Comment, Post
-
-
-@admin.register(Post)
-class PostAdmin(admin.ModelAdmin):
-    list_display = ('id', 'board', 'title', 'user', 'status', 'created_at')
-    list_filter = ('board', 'status')
-    search_fields = ('title',)
-
-
-@admin.register(Comment)
-class CommentAdmin(admin.ModelAdmin):
-    list_display = ('id', 'post', 'user', 'created_at')
+# 커뮤니티 글·댓글은 Django 관리 화면(/admin)에 올리지 않는다 (Codex 리뷰 C-2).
+# 관리 화면에서는 남의 글·댓글 원문, 게시판, 글쓴이를 바꾸거나 글을 새로 만들 수 있어 API 권한 규칙을 우회한다.
+# 관리자(is_staff)가 하는 일(남의 글·댓글 삭제, 건의사항 상태·답변)은 서비스 화면과 API에서 한다 (docs/api.md 2.12).

@@ -3,6 +3,7 @@
 읽기는 비회원도, 쓰기는 회원만. 글은 공개라 남의 글·댓글을 고치거나 지우면 403(존재를 숨기지 않는다).
 관리자(is_staff)는 남의 글·댓글을 지울 수 있고, 건의사항에 상태·답변을 단다.
 """
+from django.db import IntegrityError
 from django.db.models import Count
 from django.utils import timezone
 from rest_framework import serializers
@@ -28,7 +29,13 @@ class PostSerializer(serializers.Serializer):
 
 
 class PostEditSerializer(PostSerializer):
-    board = None   # 게시판은 못 바꾼다
+    board = None   # 게시판은 못 바꾼다 (본문에 와도 무시한다)
+
+    def validate(self, attrs):
+        # 바꿀 수 있는 것은 제목·본문뿐. 둘 다 없으면({}·{"board": ...}·{"status": ...}) 거절한다 (C-5)
+        if not attrs:
+            raise serializers.ValidationError('title이나 content 중 하나는 있어야 합니다.')
+        return attrs
 
 
 class AnswerSerializer(serializers.Serializer):
@@ -90,6 +97,7 @@ def post_data(request, post):
             'answer': post.answer if is_suggest else None,
             'answered_at': _kst_iso(post.answered_at) if is_suggest else None,
             'created_at': _kst_iso(post.created_at), 'updated_at': _kst_iso(post.updated_at),
+            'edited_at': _kst_iso(post.edited_at),
             'comments': [comment_data(request, c) for c in comments]}
 
 
@@ -107,6 +115,12 @@ def _not_found():
 
 def _get_post(post_id):
     return Post.objects.select_related('user').filter(pk=post_id).first()
+
+
+def _fresh(request, post_id):
+    """저장 뒤 다시 읽어 응답한다. 그사이 지워졌으면 404 (500이 아니라, 2차 리뷰 C2-2)"""
+    post = _get_post(post_id)
+    return ok(post_data(request, post)) if post else _not_found()
 
 
 class ReadAnyWriteMember(IsAuthenticated):
@@ -164,10 +178,14 @@ def post_detail(request, post_id):
     s = PostEditSerializer(data=request.data, partial=True)
     if not s.is_valid():
         return _bad(s.errors)
-    for field, value in s.validated_data.items():
-        setattr(post, field, value)
-    post.save()
-    return ok(post_data(request, post))
+    changed = {k: v for k, v in s.validated_data.items() if getattr(post, k) != v}
+    if changed:
+        # 제목·본문만 UPDATE 한다: 같은 때 관리자가 저장한 상태·답변을 덮어쓰지 않는다 (C-1).
+        # 그 사이 글이 지워졌으면 0행 → 404
+        now = timezone.now()
+        if not Post.objects.filter(pk=post.pk).update(**changed, edited_at=now, updated_at=now):
+            return _not_found()
+    return _fresh(request, post.pk)
 
 
 @api_view(['PATCH'])
@@ -185,15 +203,19 @@ def post_answer(request, post_id):
     if not s.is_valid():
         return _bad(s.errors)
     v = s.validated_data
-    if 'status' in v:
-        post.status = v['status']
+    now = timezone.now()
+    changed = {}
+    if 'status' in v and v['status'] != post.status:
+        changed['status'] = v['status']
     if 'answer' in v:
         new = v['answer'].strip() or None
         if new != post.answer:
-            post.answered_at = timezone.now() if new else None
-        post.answer = new
-    post.save()
-    return ok(post_data(request, post))
+            changed.update(answer=new, answered_at=now if new else None)
+    if changed:
+        # 상태·답변만 UPDATE 한다: 같은 때 글쓴이가 고친 제목·본문을 덮어쓰지 않고, '수정됨'(edited_at)도 바꾸지 않는다 (C-1, C-3)
+        if not Post.objects.filter(pk=post.pk).update(**changed, updated_at=now):
+            return _not_found()
+    return _fresh(request, post.pk)
 
 
 @api_view(['POST'])
@@ -206,7 +228,10 @@ def post_comments(request, post_id):
     s = CommentSerializer(data=request.data)
     if not s.is_valid():
         return _bad(s.errors)
-    c = Comment.objects.create(post=post, user=request.user, content=s.validated_data['content'])
+    try:
+        c = Comment.objects.create(post=post, user=request.user, content=s.validated_data['content'])
+    except IntegrityError:   # 읽은 뒤 쓰기 전에 글이 지워졌다 (외래 키)
+        return _not_found()
     return ok(comment_data(request, c), status=201)
 
 

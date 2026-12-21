@@ -1,76 +1,27 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { createPost, fetchPost, updatePost } from '@/api/community'
-import { fieldErrors } from '@/api/interceptors'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseInput from '@/components/common/BaseInput.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import { useWritePage } from '@/components/community/useWritePage'
 import { BOARDS, LIMITS } from '@/constants/community'
 import { boardRoute } from '@/utils/community'
 
 // SCR-022 글 쓰기·수정 (REQ-COM-001, 002). 회원 전용 라우트. id가 있으면 수정.
 // 수정은 글쓴이만 된다: 남의 글이면 입력 칸 대신 안내를 보인다(서버도 403으로 막는다).
+// 조회·저장과 늦은 응답 처리는 useWritePage에 있다.
 const props = defineProps({
   board: { type: String, required: true },
   id: { type: Number, default: null },
 })
-const router = useRouter()
-
 const info = computed(() => BOARDS[props.board])
 const isEdit = computed(() => props.id != null)
-const form = reactive({ title: '', content: '' })
-const errors = ref({})
-const message = ref('')
-const loading = ref(false)
-const saving = ref(false)
-const blocked = ref('') // 수정할 수 없는 글일 때 안내
-
-watch(
-  () => props.id,
-  async (id) => {
-    if (id == null) return
-    loading.value = true
-    try {
-      const post = await fetchPost(id)
-      if (!post.is_mine) blocked.value = '내가 쓴 글만 고칠 수 있습니다.'
-      form.title = post.title
-      form.content = post.content
-    } catch (e) {
-      blocked.value = e.apiError?.status === 404 ? '없는 글입니다.' : '글을 불러오지 못했습니다.'
-    } finally {
-      loading.value = false
-    }
-  },
-  { immediate: true },
-)
-
-async function save() {
-  errors.value = {}
-  message.value = ''
-  if (!form.title.trim()) errors.value.title = ['제목을 입력해 주세요.']
-  if (!form.content.trim()) errors.value.content = ['내용을 입력해 주세요.']
-  if (Object.keys(errors.value).length) return
-  saving.value = true
-  try {
-    const body = { title: form.title, content: form.content }
-    const post = isEdit.value ? await updatePost(props.id, body) : await createPost({ ...body, board: props.board })
-    // replace: 저장 뒤 뒤로 가기로 입력 화면에 돌아오지 않게
-    router.replace({ name: boardRoute(props.board, 'post'), params: { id: post.id } })
-  } catch (e) {
-    errors.value = fieldErrors(e)
-    if (!Object.keys(errors.value).length) {
-      message.value = e.apiError?.status < 500 && e.apiError?.message ? e.apiError.message : '저장하지 못했습니다.'
-    }
-  } finally {
-    saving.value = false
-  }
-}
-
-function cancel() {
-  if (isEdit.value) router.push({ name: boardRoute(props.board, 'post'), params: { id: props.id } })
-  else router.push({ name: boardRoute(props.board) })
-}
+const { form, errors, message, loading, saving, blocked, save, cancel } = useWritePage(props, {
+  api: { fetchPost, createPost, updatePost },
+  router: useRouter(),
+})
 </script>
 
 <template>

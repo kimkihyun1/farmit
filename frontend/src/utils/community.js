@@ -24,7 +24,19 @@ export function pageFromQuery(value) {
   return Number.isInteger(n) && n >= 1 ? n : 1
 }
 
-/** 글을 쓴 뒤 고쳤는지 (저장 시각 차이 1분 이상. 같은 요청 안의 몇 ms 차이는 무시) */
+/** 글쓴이가 제목·본문을 고쳤는지. 서버가 원문을 실제로 바꿀 때만 edited_at을 채운다 (관리자 답변·상태는 해당 없음) */
 export function isEdited(post) {
-  return new Date(post.updated_at) - new Date(post.created_at) >= 60 * 1000
+  return !!post.edited_at
+}
+
+/**
+ * 마지막 요청만 반영하게 하는 번호표. next()를 부를 때마다 새 번호를 받고,
+ * 돌려받은 isCurrent()는 그 뒤에 next()가 다시 불리면 false가 된다 (글을 빨리 옮겨 다닐 때 늦은 응답 무시).
+ */
+export function latestOnly() {
+  let seq = 0
+  return () => {
+    const mine = ++seq
+    return () => mine === seq
+  }
 }
