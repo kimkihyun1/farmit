@@ -4,7 +4,7 @@ import NavIcon from './NavIcon.vue'
 import { useNav } from './useNav'
 
 // 모바일(768px 미만) 하단 탭 바 (docs/screens.md 1절). PC에서는 숨기고 옆 메뉴(AppSidebar)를 쓴다.
-// 엄지가 닿는 아래쪽에 묶음 5개를 둔다. 누르면 그 묶음의 첫 화면으로 가고, 탭 이름도 그 첫 화면 이름이다.
+// 엄지가 닿는 아래쪽에 묶음 6개를 둔다. 누르면 그 묶음의 첫 화면으로 가고, 탭 이름도 그 첫 화면 이름이다(tabLabel이 있으면 그것).
 const { sections, current } = useNav()
 </script>
 
@@ -21,7 +21,7 @@ const { sections, current } = useNav()
       :aria-current="current?.key === s.key ? 'page' : undefined"
     >
       <NavIcon :name="s.icon" />
-      <span>{{ s.pages[0].label }}</span>
+      <span>{{ s.tabLabel ?? s.pages[0].label }}</span>
     </RouterLink>
   </nav>
 </template>

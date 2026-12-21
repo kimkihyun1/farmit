@@ -47,6 +47,9 @@ erDiagram
   my_farm ||--o{ weekly_plan : ""
   weekly_plan ||--o{ plan_item : ""
   plan_item |o--o{ daily_todo : ""
+  auth_user ||--o{ community_post : ""
+  auth_user ||--o{ community_comment : ""
+  community_post ||--o{ community_comment : ""
 
   market ||--o{ settle_price : ""
   market ||--o{ auction_trade : ""
@@ -78,6 +81,7 @@ erDiagram
 | 채팅 | `chat_session`, `chat_message` | 4주차 |
 | 재배 | `farm_schedule` | 4주차 (구현됨, `farming` 앱) |
 | 내 농사 도우미 | `my_farm`, `daily_brief`, `daily_todo`, `farm_log`, `weekly_plan`, `plan_item` | 12월 2~3주 (`agent` 앱, 2026-12-11 추가. `farm_log`·`weekly_plan`·`plan_item`은 2026-12-21) |
+| 커뮤니티 | `community_post`, `community_comment` | 12월 3주 (`community` 앱, 2026-12-21 추가) |
 | 선택 | `price_alert` | 12월 1주 |
 
 ---
@@ -460,6 +464,8 @@ erDiagram
 | `farm_log` | farm_id, log_date(한 날, 한국 날짜), task_key(작업 이름: 농작업일정의 작업 이름 → 작업 묶음(시비·전정 등) → `기타` 순으로 맞춘 값, varchar 50), text(할 일 제목, varchar 100), result(`DONE` 했음 · `SKIPPED` 건너뜀), source(`AUTO` 할 일 체크 · `USER` 회원이 직접 씀(화면 없음)), todo_id(이 기록을 만든 할 일, NULL 허용, UNIQUE), created_at(UTC) | 농사 일지 1건 (2026-12-21 추가). 할 일을 끝냄·건너뜀으로 바꾸면 남고, 되돌리면 지운다. 오늘 할 일 에이전트가 최근 14일치(오늘 포함)를 읽는다. LLM 없이 만든 기본 할 일·계획(FALLBACK)이 같은 일을 다시 넣지 않는 판단은 `daily_todo.ref`로 한다(task_key는 분류라 쓰지 않는다. ref가 없던 옛 기록만 이 표의 `text`로 맞춘다. 기준은 requirements.md REQ-AGT-010). 일지가 생기기 전(마이그레이션 0003 이전)에 체크한 할 일은 마이그레이션 0005가 done_at의 한국 날짜로 일지를 만들어 둔다(2026-12-21, task_key 규칙은 그 파일에 고정). 인덱스 `idx_farm_log_date`(farm_id, log_date). farm CASCADE, todo SET_NULL(할 일이 지워져도 기록은 남는다) | REQ-AGT-004, 010 |
 | `weekly_plan` | farm_id, week_start(그 주 월요일, 한국 날짜), summary(이번 주 한 문장, varchar 300), status(`OK` 에이전트가 만듦 · `FALLBACK` LLM 실패로 농작업일정·지난주 못 끝낸 일로 만듦), model, input_tokens, output_tokens, tool_calls, created_at(UTC) | 내 농사 1건의 한 주 계획 (2026-12-21 추가). 그 주 첫 오늘 할 일을 만들 때 한 번 만든다(주 1회 LLM). UK(farm_id, week_start) `uk_weekly_plan`. 토큰·도구 호출 수는 비용 집계용(REQ-NFR-008). farm CASCADE | REQ-AGT-011 |
 | `plan_item` | plan_id, position(1부터), task_key(작업 이름, `farm_log.task_key`와 같은 규칙, varchar 50), title(varchar 100), reason(varchar 500), window_start·window_end(권장 시기, 한국 날짜), sources(JSON 목록, `daily_todo.sources`와 같은 모양), state(`PLANNED` 할 예정 · `DONE` 끝냄 · `SKIPPED` 건너뜀 · `CARRIED` 권장 시기가 지나 다음 주로 넘김, 기본 `PLANNED`), carried_count(다음 주로 넘어온 횟수, 0 = 이번 주 처음 계획), ref(원본 자료, `daily_todo.ref`와 같은 값, 기본 ''. LLM 실패 때 농작업일정으로 만든 항목만 `schedule:<농작업 이름>`. 오늘 할 일로 옮길 때 그대로 넘겨 주간 계획과 오늘 할 일이 같은 농작업을 같은 일로 본다, 2026-12-21 추가) | 주간 계획 항목 1건 (2026-12-21 추가). 한 계획에 최대 7건. 근거가 없는 항목과 권장 시기가 계획한 날 ~ 그 주 일요일 밖인 항목은 저장하지 않는다(서버 검증). 할 일을 끝냄·건너뜀으로 바꾸면 이 행도 같은 값, 되돌리면 `PLANNED`. 다음 주 계획을 만들 때 아직 `PLANNED`인 지난 항목은 `CARRIED`로 바꾸고 새 계획 맨 앞에 복사한다(carried_count 2까지). plan CASCADE | REQ-AGT-011 |
+| `community_post` | board(`FREE` 자유 · `SUGGEST` 건의사항), user_id, title(varchar 100), content(text, 최대 5,000자는 API가 막는다), status(건의사항 처리 상태 `RECEIVED` 접수 · `REVIEWING` 검토 중 · `DONE` 반영 · `HOLD` 보류, 자유 글은 NULL), answer(관리자 답변 text, NULL 허용), answered_at(UTC, NULL 허용), created_at, updated_at(UTC, 상태·답변 포함 마지막 변경), edited_at(글쓴이가 제목·본문을 실제로 바꾼 마지막 시각 UTC, NULL = 고친 적 없음, 2026-12-21 추가) | 커뮤니티 글 1건. 인덱스 `ix_community_post_board`(board, created_at). user CASCADE(탈퇴하면 글도 지운다, REQ-USR-004). 2026-12-21 추가. **구현됨** (`community` 앱) | REQ-COM-001, 002, 004 |
+| `community_comment` | post_id, user_id, content(varchar 1000), created_at(UTC) | 댓글 1건. 인덱스 `ix_community_comment_post`(post_id, created_at). post CASCADE, user CASCADE. 2026-12-21 추가. **구현됨** (`community` 앱) | REQ-COM-003 |
 | `price_alert` (선택) | user_id, item_id, market_id, target_price, is_active, notified_at | | REQ-ALT-007 |
 
 ---

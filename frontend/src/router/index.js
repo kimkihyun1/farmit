@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import DashboardView from '../views/DashboardView.vue'
 import ErrorView from '../views/ErrorView.vue' // 오류 화면은 네트워크가 나빠도 떠야 하므로 처음부터 같이 싣는다
 import { requireAuth } from './guards'
+import { BOARD_LIST } from '../constants/community'
 
 // 회원 전용 화면은 route에 meta: { requiresAuth: true }를 단다 (guards.js가 막는다). 접근 구분은 docs/screens.md 2절.
 // meta.title은 빈 화면 제목과 메뉴 이름에 쓴다.
@@ -54,6 +55,37 @@ const router = createRouter({
       meta: { title: '채팅', requiresAuth: true },
     },
     { path: '/search', name: 'search', component: () => import('../views/SearchView.vue'), meta: { title: '검색' } }, // SCR-014
+    // 커뮤니티 (REQ-COM-001~004): 게시판마다 목록(SCR-020)·상세(SCR-021)·쓰기·수정(SCR-022). 읽기는 비회원도, 쓰기는 회원만
+    ...BOARD_LIST.flatMap((b) => [
+      {
+        path: `/community/${b.slug}`,
+        name: `community-${b.slug}`,
+        component: () => import('../views/CommunityListView.vue'),
+        props: { board: b.code },
+        meta: { title: b.title },
+      },
+      {
+        path: `/community/${b.slug}/write`,
+        name: `community-${b.slug}-write`,
+        component: () => import('../views/CommunityWriteView.vue'),
+        props: { board: b.code },
+        meta: { title: `${b.title} 글쓰기`, requiresAuth: true },
+      },
+      {
+        path: `/community/${b.slug}/:id(\\d+)`,
+        name: `community-${b.slug}-post`,
+        component: () => import('../views/CommunityPostView.vue'),
+        props: (route) => ({ board: b.code, id: Number(route.params.id) }),
+        meta: { title: b.title },
+      },
+      {
+        path: `/community/${b.slug}/:id(\\d+)/edit`,
+        name: `community-${b.slug}-edit`,
+        component: () => import('../views/CommunityWriteView.vue'),
+        props: (route) => ({ board: b.code, id: Number(route.params.id) }),
+        meta: { title: `${b.title} 글 수정`, requiresAuth: true },
+      },
+    ]),
     {
       path: '/alerts', // SCR-008
       name: 'alerts',
