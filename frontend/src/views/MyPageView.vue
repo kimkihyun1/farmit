@@ -5,6 +5,7 @@ import http from '@/api/http'
 import { fieldErrors } from '@/api/interceptors'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseInput from '@/components/common/BaseInput.vue'
+import EmailVerifyField from '@/components/common/EmailVerifyField.vue'
 import ItemPicker from '@/components/common/ItemPicker.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { REGIONS } from '@/constants/regions'
@@ -26,6 +27,7 @@ const loadError = ref('')
 const errors = ref({})
 const saving = ref(false)
 const savedMessage = ref('')
+const emailVerified = ref(false) // 새로 쓰는 이메일은 인증번호 확인이 끝나야 저장할 수 있다
 
 // 남은 채팅 횟수는 화면을 열 때마다 바뀔 수 있으므로 내 정보를 새로 받는다
 onMounted(async () => {
@@ -57,7 +59,10 @@ async function save() {
     form.value = profileForm(res.data.data)
     savedMessage.value = '저장했습니다.'
   } catch (e) {
-    errors.value = fieldErrors(e)
+    errors.value =
+      e.apiError?.code === 'EMAIL_NOT_VERIFIED'
+        ? { email: ['이메일 인증 시간이 지났습니다. 인증번호를 다시 받아 주세요.'] }
+        : fieldErrors(e)
   } finally {
     saving.value = false
   }
@@ -114,11 +119,10 @@ async function withdraw() {
         <div class="card">
           <h2 class="card-title">내 지역·품목</h2>
 
-          <BaseInput
-            v-model.trim="form.email"
-            label="이메일"
-            type="email"
-            autocomplete="email"
+          <EmailVerifyField
+            v-model="form.email"
+            v-model:verified="emailVerified"
+            :trusted="auth.user?.email ?? ''"
             hint="아이디·비밀번호 찾기에 씁니다. 이메일이 없는 회원은 꼭 등록해 주세요."
             :error="first('email')"
           />
@@ -185,7 +189,9 @@ async function withdraw() {
 
           <div class="actions">
             <p v-if="savedMessage" class="saved" role="status">{{ savedMessage }}</p>
-            <BaseButton type="submit" variant="primary" :loading="saving">저장</BaseButton>
+            <BaseButton type="submit" variant="primary" :loading="saving" :disabled="!!form.email && !emailVerified">
+              저장
+            </BaseButton>
           </div>
         </div>
       </form>

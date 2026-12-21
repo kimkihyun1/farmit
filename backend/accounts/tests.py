@@ -4,6 +4,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from codes.models import Item, Market
 
+from . import email_verify
 from .models import UserInterestItem, UserInterestMarket, UserProfile
 
 User = get_user_model()
@@ -34,6 +35,8 @@ class AccountTestBase(APITestCase):
             'agree_privacy': True,
         }
         payload.update(override)
+        # 가입은 이메일 인증을 마친 이메일만 받는다. 인증 흐름은 tests_recovery.py가 따로 시험한다
+        cache.set(email_verify._key('verified', payload['email']), True, 600)
         return payload
 
     def signup(self, **override):

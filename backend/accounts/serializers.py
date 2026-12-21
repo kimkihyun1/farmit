@@ -212,3 +212,18 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         if attrs['new_password'] != attrs['new_password_confirm']:
             raise serializers.ValidationError({'new_password_confirm': ['비밀번호가 일치하지 않습니다.']})
         return attrs
+
+
+class EmailCodeSendSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
+    def validate_email(self, value):
+        return validate_unique_email(value)
+
+
+class EmailCodeVerifySerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    code = serializers.RegexField(r'^\d{6}$', error_messages={'invalid': '인증번호 6자리를 입력해 주세요.'})
+
+    def validate_email(self, value):
+        return normalize_email(value)

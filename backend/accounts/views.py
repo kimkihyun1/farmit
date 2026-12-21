@@ -11,10 +11,11 @@ from rest_framework.throttling import SimpleRateThrottle
 from api.responses import error, ok
 
 from .authentication import CsrfOnlyAuthentication
+from .email_verify import check_code, consume_verified, is_verified, send_code
 from .recovery import (find_user_by_email, normalize_email, send_password_reset_mail, send_username_mail,
                        user_from_reset_params)
-from .serializers import (PasswordResetConfirmSerializer, ProfileUpdateSerializer, SignupSerializer, me_data,
-                          user_data)
+from .serializers import (EmailCodeSendSerializer, EmailCodeVerifySerializer, PasswordResetConfirmSerializer,
+                          ProfileUpdateSerializer, SignupSerializer, me_data, user_data)
 from .validators import is_valid_username
 
 User = get_user_model()
@@ -60,11 +61,15 @@ def signup(request):
         return error(400, 'VALIDATION_ERROR', '입력값을 확인해 주세요.', serializer.errors)
     if User.objects.filter(username=serializer.validated_data['username']).exists():
         return error(409, 'DUPLICATE_USERNAME', '이미 사용 중인 아이디입니다.')
+    email = serializer.validated_data['email']
+    if not is_verified(email):
+        return error(400, 'EMAIL_NOT_VERIFIED', '이메일 인증을 완료해 주세요.', {'email': ['이메일 인증이 필요합니다.']})
     try:
         user = serializer.save()
     except IntegrityError:
         # 위 확인과 저장 사이에 같은 아이디가 먼저 들어간 경우 (DB 유일 제약이 막아 준다)
         return error(409, 'DUPLICATE_USERNAME', '이미 사용 중인 아이디입니다.')
+    consume_verified(email)
     login(request, user)
     return ok(user_data(user), status=201)
 
@@ -122,7 +127,14 @@ def update_me(request):
     serializer = ProfileUpdateSerializer(request.user, data=request.data)
     if not serializer.is_valid():
         return error(400, 'VALIDATION_ERROR', '입력값을 확인해 주세요.', serializer.errors)
+    # 이메일을 바꾸거나 처음 등록할 때는 인증을 마친 이메일이어야 한다 (같은 이메일을 다시 보내는 건 괜찮다)
+    email = serializer.validated_data.get('email')
+    changed = email is not None and email != request.user.email.lower()
+    if changed and not is_verified(email):
+        return error(400, 'EMAIL_NOT_VERIFIED', '이메일 인증을 완료해 주세요.', {'email': ['이메일 인증이 필요합니다.']})
     serializer.save()
+    if changed:
+        consume_verified(email)
     return ok(me_data(request.user))
 
 
@@ -200,4 +212,46 @@ def password_reset_confirm(request):
     user.set_password(data['new_password'])
     user.save(update_fields=['password'])
     cache.delete(f'login_fail:{user.username}')  # 로그인 잠금이 걸려 있었어도 풀어 준다
+    return HttpResponse(status=204)
+
+
+class EmailCodeThrottle(SimpleRateThrottle):
+    """인증번호 보내기·확인은 접속 주소별로 제한한다 (settings EMAIL_CODE_RATE, 기본 30/hour)."""
+    scope = 'email_code'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+
+
+@api_view(['POST'])
+@authentication_classes([CsrfOnlyAuthentication])
+@permission_classes([])
+@throttle_classes([EmailCodeThrottle])
+def email_code_send(request):
+    """이메일 인증번호 보내기 (가입, 이메일 등록·변경). 이미 다른 회원이 쓰는 이메일이면 400."""
+    serializer = EmailCodeSendSerializer(data=request.data)
+    if not serializer.is_valid():
+        return error(400, 'VALIDATION_ERROR', '입력값을 확인해 주세요.', serializer.errors)
+    result = send_code(serializer.validated_data['email'])
+    if result == 'cooldown':
+        return error(429, 'EMAIL_CODE_COOLDOWN', '잠시 후 다시 받아 주세요. (1분에 한 번)')
+    if result == 'limit':
+        return error(429, 'TOO_MANY_EMAIL_CODES', '인증번호를 너무 많이 요청했습니다. 1시간 뒤에 다시 시도해 주세요.')
+    return HttpResponse(status=204)
+
+
+@api_view(['POST'])
+@authentication_classes([CsrfOnlyAuthentication])
+@permission_classes([])
+@throttle_classes([EmailCodeThrottle])
+def email_code_verify(request):
+    """인증번호 확인. 맞으면 30분 안에 가입(또는 이메일 변경)을 마칠 수 있다."""
+    serializer = EmailCodeVerifySerializer(data=request.data)
+    if not serializer.is_valid():
+        return error(400, 'VALIDATION_ERROR', '입력값을 확인해 주세요.', serializer.errors)
+    result = check_code(serializer.validated_data['email'], serializer.validated_data['code'])
+    if result == 'invalid':
+        return error(400, 'INVALID_EMAIL_CODE', '인증번호가 맞지 않습니다.')
+    if result == 'expired':
+        return error(400, 'EMAIL_CODE_EXPIRED', '인증번호가 만료되었거나 시도 횟수를 넘었습니다. 다시 받아 주세요.')
     return HttpResponse(status=204)

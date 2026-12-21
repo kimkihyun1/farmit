@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import http from '@/api/http'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseInput from '@/components/common/BaseInput.vue'
+import EmailVerifyField from '@/components/common/EmailVerifyField.vue'
 import ItemPicker from '@/components/common/ItemPicker.vue'
 import { fieldErrors } from '@/api/interceptors'
 import { REGIONS } from '@/constants/regions'
@@ -29,6 +30,7 @@ const form = ref({
   agree_terms: false,
   agree_privacy: false,
 })
+const emailVerified = ref(false) // 인증번호 확인을 마친 이메일인가
 const errors = ref({}) // { 필드: [문장, ...] }
 const loading = ref(false)
 
@@ -88,7 +90,7 @@ watch(
 const selectedItems = ref([]) // [{ item_id, name }]
 
 // ── 가입 ──────────────────────────────────────────
-const canSubmit = computed(() => !!form.value.email && form.value.agree_terms && form.value.agree_privacy && !confirmError.value)
+const canSubmit = computed(() => emailVerified.value && form.value.agree_terms && form.value.agree_privacy && !confirmError.value)
 
 async function submit() {
   errors.value = {}
@@ -103,6 +105,8 @@ async function submit() {
   } catch (e) {
     if (e.apiError?.code === 'DUPLICATE_USERNAME') {
       errors.value = { username: [e.apiError.message] }
+    } else if (e.apiError?.code === 'EMAIL_NOT_VERIFIED') {
+      errors.value = { email: ['이메일 인증 시간이 지났습니다. 인증번호를 다시 받아 주세요.'] } // 인증 뒤 30분
     } else {
       errors.value = fieldErrors(e)
     }
@@ -130,12 +134,9 @@ const first = (field) => errors.value[field]?.[0] ?? ''
         <BaseButton :loading="checking" :disabled="!form.username" @click="checkUsername">중복 확인</BaseButton>
       </div>
 
-      <BaseInput
-        v-model.trim="form.email"
-        label="이메일"
-        type="email"
-        autocomplete="email"
-        required
+      <EmailVerifyField
+        v-model="form.email"
+        v-model:verified="emailVerified"
         hint="아이디·비밀번호를 찾을 때만 씁니다. 이메일 하나에 계정 하나만 만들 수 있습니다."
         :error="first('email')"
       />

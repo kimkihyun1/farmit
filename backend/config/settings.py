@@ -168,6 +168,7 @@ REST_FRAMEWORK = {
     # 테스트는 프록시 없이 직접 부르므로 배포 컨테이너(NUM_PROXIES=1)에서 돌려도 0으로 둔다
     'NUM_PROXIES': 0 if sys.argv[1:2] == ['test'] else int(os.environ.get('NUM_PROXIES', '0')),
     'DEFAULT_THROTTLE_RATES': {'glossary': os.environ.get('GLOSSARY_RATE', '30/min'),
+                               'email_code': os.environ.get('EMAIL_CODE_RATE', '30/hour'),
                                'account_recovery': os.environ.get('ACCOUNT_RECOVERY_RATE', '10/hour'),
                                'sell_now_guest': os.environ.get('SELL_NOW_GUEST_RATE', '20/min')},
 }

@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.test import override_settings
 from rest_framework.test import APITestCase
 
+from . import email_verify
 from .models import UserProfile
 from .tests import ME_URL, AccountTestBase
 
@@ -18,6 +19,9 @@ CONFIRM_URL = '/api/auth/password-reset/confirm'
 
 
 class EmailSignupTests(AccountTestBase):
+    def mark_verified(self, email):
+        cache.set(email_verify._key('verified', email), True, 600)
+
     """이메일은 가입 필수이고, 이메일 하나에 계정 하나만 만들 수 있다."""
 
     def test_signup_requires_email(self):
@@ -51,6 +55,7 @@ class EmailSignupTests(AccountTestBase):
     def test_old_member_without_email_can_register_one(self):
         self.signup()
         User.objects.filter(username='farmer01').update(email='')
+        self.mark_verified('new@example.com')
         res = self.client.patch(ME_URL, {'email': 'new@example.com'}, format='json')
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['data']['email'], 'new@example.com')
@@ -59,6 +64,7 @@ class EmailSignupTests(AccountTestBase):
         self.signup()
         self.client.post('/api/auth/logout')
         self.signup(username='farmer02', email='other@example.com')
+        self.mark_verified('farmer01@example.com')
         res = self.client.patch(ME_URL, {'email': 'farmer01@example.com'}, format='json')
         self.assertEqual(res.status_code, 400)
         self.assertIn('email', res.data['error']['details'])
@@ -192,3 +198,115 @@ class RecoveryThrottleTests(APITestCase):
             codes = [self.client.post(RESET_URL, {'email': f'a{i}@example.com'}, format='json').status_code
                      for i in range(5)]
         self.assertEqual(codes, [204, 204, 204, 429, 429])
+
+
+CODE_URL = '/api/auth/email-code'
+CODE_VERIFY_URL = '/api/auth/email-code/verify'
+
+
+class EmailCodeTests(AccountTestBase):
+    """가입과 이메일 변경은 인증번호(6자리)로 이메일을 확인한 뒤에만 된다."""
+
+    def send_code(self, email='new@example.com'):
+        return self.client.post(CODE_URL, {'email': email}, format='json')
+
+    def sent_code(self):
+        return re.search(r'\b(\d{6})\b', mail.outbox[-1].body).group(1)
+
+    def verify(self, code, email='new@example.com'):
+        return self.client.post(CODE_VERIFY_URL, {'email': email, 'code': code}, format='json')
+
+    def test_send_code_mails_six_digits(self):
+        self.assertEqual(self.send_code().status_code, 204)
+        self.assertEqual(mail.outbox[0].to, ['new@example.com'])
+        self.assertRegex(self.sent_code(), r'^\d{6}$')
+
+    def test_cannot_send_to_email_already_in_use(self):
+        User.objects.create_user('farmer01', email='new@example.com', password='apple2026')
+        res = self.send_code()
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('email', res.data['error']['details'])
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_rejects_malformed_email(self):
+        self.assertEqual(self.send_code('abc').status_code, 400)
+
+    def test_resend_needs_a_one_minute_wait(self):
+        self.send_code()
+        res = self.send_code()
+        self.assertEqual(res.status_code, 429)
+        self.assertEqual(res.data['error']['code'], 'EMAIL_CODE_COOLDOWN')
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_hourly_limit(self):
+        for _ in range(email_verify.MAX_SENDS_PER_HOUR):
+            cache.delete(email_verify._key('cooldown', 'new@example.com'))
+            self.assertEqual(self.send_code().status_code, 204)
+        cache.delete(email_verify._key('cooldown', 'new@example.com'))
+        self.assertEqual(self.send_code().data['error']['code'], 'TOO_MANY_EMAIL_CODES')
+
+    def test_right_code_verifies_and_signup_works_once(self):
+        payload = self.signup_payload(email='new@example.com')
+        cache.delete(email_verify._key('verified', 'new@example.com'))  # 테스트 도우미가 넣은 표시를 지우고 진짜 흐름으로
+        self.send_code()
+        self.assertEqual(self.verify(self.sent_code()).status_code, 204)
+        self.assertEqual(self.client.post('/api/auth/signup', payload, format='json').status_code, 201)
+        # 인증은 한 번만 쓸 수 있다
+        self.client.post('/api/auth/logout')
+        res = self.client.post('/api/auth/signup', {**payload, 'username': 'farmer02'}, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    def test_signup_without_verification_is_rejected(self):
+        payload = self.signup_payload(email='new@example.com')
+        cache.delete(email_verify._key('verified', 'new@example.com'))
+        res = self.client.post('/api/auth/signup', payload, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data['error']['code'], 'EMAIL_NOT_VERIFIED')
+        self.assertFalse(User.objects.filter(username='farmer01').exists())
+
+    def test_verification_does_not_carry_to_other_email(self):
+        self.send_code()
+        self.verify(self.sent_code())
+        payload = self.signup_payload(email='other@example.com')
+        cache.delete(email_verify._key('verified', 'other@example.com'))
+        res = self.client.post('/api/auth/signup', payload, format='json')
+        self.assertEqual(res.data['error']['code'], 'EMAIL_NOT_VERIFIED')
+
+    def test_wrong_code_is_rejected_and_locks_after_five(self):
+        self.send_code()
+        real = self.sent_code()
+        wrong = '000000' if real != '000000' else '111111'
+        for _ in range(4):
+            res = self.verify(wrong)
+            self.assertEqual(res.data['error']['code'], 'INVALID_EMAIL_CODE')
+        self.assertEqual(self.verify(wrong).data['error']['code'], 'EMAIL_CODE_EXPIRED')
+        # 번호가 지워져서 맞는 번호도 더는 통하지 않는다
+        self.assertEqual(self.verify(real).data['error']['code'], 'EMAIL_CODE_EXPIRED')
+
+    def test_expired_code_is_rejected(self):
+        self.send_code()
+        code = self.sent_code()
+        cache.delete(email_verify._key('code', 'new@example.com'))
+        self.assertEqual(self.verify(code).data['error']['code'], 'EMAIL_CODE_EXPIRED')
+
+    def test_code_must_be_six_digits(self):
+        self.send_code()
+        self.assertEqual(self.verify('12ab').status_code, 400)
+
+    def test_new_code_invalidates_earlier_verification(self):
+        self.send_code()
+        self.verify(self.sent_code())
+        cache.delete(email_verify._key('cooldown', 'new@example.com'))
+        self.send_code()
+        self.assertFalse(email_verify.is_verified('new@example.com'))
+
+    def test_changing_email_needs_verification_but_keeping_it_does_not(self):
+        self.signup()
+        res = self.client.patch(ME_URL, {'email': 'changed@example.com'}, format='json')
+        self.assertEqual(res.data['error']['code'], 'EMAIL_NOT_VERIFIED')
+        self.assertEqual(self.client.patch(ME_URL, {'email': 'Farmer01@example.com'}, format='json').status_code, 200)
+        self.send_code('changed@example.com')
+        self.verify(self.sent_code(), 'changed@example.com')
+        res = self.client.patch(ME_URL, {'email': 'changed@example.com'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['data']['email'], 'changed@example.com')
