@@ -73,3 +73,34 @@ export function untilText(windowEnd, today) {
 export function windowText(start, end) {
   return start === end ? md(start) : `${md(start)} ~ ${md(end)}`
 }
+
+// ── 농사 일지 달력 (REQ-AGT-012) ──────────────────────
+
+/** 'YYYY-MM'을 delta달 옮긴다. shiftMonth('2026-12', 1) → '2027-01' */
+export function shiftMonth(month, delta) {
+  const [y, m] = month.split('-').map(Number)
+  const total = y * 12 + (m - 1) + delta
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
+}
+
+/**
+ * 달력 칸: 일요일 시작 주 단위 배열. 칸은 'YYYY-MM-DD' 또는 그 달이 아니면 null.
+ * monthGrid('2026-12') → [[null, '2026-12-01', ...], ...]
+ */
+export function monthGrid(month) {
+  const [y, m] = month.split('-').map(Number)
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay() // 0 = 일요일
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const cells = Array(first).fill(null)
+  for (let d = 1; d <= last; d += 1) cells.push(`${month}-${String(d).padStart(2, '0')}`)
+  while (cells.length % 7) cells.push(null)
+  const weeks = []
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
+  return weeks
+}
+
+/** 'YYYY-MM' → '2026년 12월' */
+export function monthLabel(month) {
+  const [y, m] = month.split('-').map(Number)
+  return `${y}년 ${m}월`
+}

@@ -47,6 +47,16 @@ export async function fetchPlan(id) {
 }
 
 /**
+ * 농사 일지 달력 GET /api/farms/{id}/log?month=YYYY-MM (REQ-AGT-012). month를 비우면 이번 달.
+ * 반환: { data: { farm, month, days: [{ date, done: [{ title, task_key }], skipped: [...],
+ *          missed: [{ title, state, carried }], open: [{ title, state }] }] }, meta: { today } }
+ */
+export async function fetchFarmLog(id, month) {
+  const res = await http.get(`/farms/${id}/log`, { params: month ? { month } : {} })
+  return res.data
+}
+
+/**
  * 오늘 할 일 GET /api/briefs/today (REQ-AGT-003). 저장된 것만 읽는다.
  * 반환: { data: [{ farm, brief: { date, status, summary, created_at, todos: [{ id, title, reason, sources, done, done_at, state, carry_count, prompt, window_end }] } | null }],
  *        meta: { today, disclaimer } }

@@ -6,11 +6,12 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import FarmForm from '@/components/myfarm/FarmForm.vue'
+import FarmLogCalendar from '@/components/myfarm/FarmLogCalendar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { PLAN_STATE_LABELS, aheadText, canRecommend, windowText } from '@/utils/myfarm'
 
-// SCR-019 내 농사 (REQ-AGT-001·002·011, docs/api.md 2.11).
-// 내가 실제로 키우는 품목을 등록하고, 고른 내 농사의 이번 주 계획과 전체 일정(지금 하는 일·앞으로 할 일)을 본다.
+// SCR-019 내 농사 (REQ-AGT-001·002·011·012, docs/api.md 2.11).
+// 내가 실제로 키우는 품목을 등록하고, 고른 내 농사의 이번 주 계획, 농사 일지 달력과 전체 일정(지금 하는 일·앞으로 할 일)을 본다.
 // 추가·수정은 같은 화면의 폼(FarmForm)으로 연다. 저장·삭제 뒤에는 목록을 다시 불러온다.
 const MAX_FARMS = 5
 const auth = useAuthStore()
@@ -193,6 +194,8 @@ const fmt = (v) => Number(v).toLocaleString('ko-KR', { maximumFractionDigits: 1 
             </ul>
           </template>
         </section>
+
+        <FarmLogCalendar v-if="selected" :farm-id="selected.id" />
 
         <section v-if="selected" class="card block" aria-labelledby="roadmap-title">
           <h2 id="roadmap-title" class="card-title">전체 일정</h2>

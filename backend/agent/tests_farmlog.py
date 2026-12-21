@@ -1,5 +1,5 @@
 """농사 일지와 할 일 이월 (2026-12-21, REQ-AGT-004·010). LLM은 tests_brief.fake_llm으로 바꾼다."""
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest import mock
 
 from django.test import Client
@@ -135,3 +135,56 @@ class TodoStateApiTest(Base):
         todos = self.client.get('/api/briefs/today').json()['data'][0]['brief']['todos']
         self.assertEqual([(t['state'], t['carry_count'], t['prompt']) for t in todos],
                          [('OPEN', 0, None), ('OPEN', 1, 'ASK_DONE')])
+
+
+class LogCalendarTest(Base):
+    """농사 일지 달력 GET /api/farms/{id}/log (REQ-AGT-012). TODAY = 2026-12-11."""
+    def setUp(self):
+        self.client = Client()
+        self.client.force_login(self.user)
+        patcher = mock.patch('agent.views._today_kst', return_value=TODAY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def todo(self, day, title, state='OPEN', carried_from=None):
+        b, _ = DailyBrief.objects.get_or_create(farm=self.farm, brief_date=day,
+                                                defaults={'status': 'OK', 'summary': 's', 'trigger': 'DAILY'})
+        return DailyTodo.objects.create(brief=b, position=b.todos.count() + 1, title=title, reason='r',
+                                        sources=[{'title': 'x'}], state=state, carried_from=carried_from,
+                                        carry_count=1 if carried_from else 0)
+
+    def get(self, month=None):
+        res = self.client.get(f'/api/farms/{self.farm.id}/log', {'month': month} if month else {})
+        return res.status_code, res.json()
+
+    def test_날짜별로_했음_건너뜀_못_한_일_오늘은_아직(self):
+        missed = self.todo(YESTERDAY, '못 한 일')
+        self.todo(TODAY, '못 한 일', carried_from=missed)
+        self.todo(YESTERDAY, '미룬 일', state='POSTPONED')
+        done = self.todo(YESTERDAY, '끝낸 일')
+        farmlog.set_state(done, 'DONE', timezone.now(), YESTERDAY)
+        skipped = self.todo(TODAY, '건너뛴 일')
+        farmlog.set_state(skipped, 'SKIPPED', None, TODAY)
+        self.todo(TODAY, '오늘 할 일')
+        self.todo(TODAY + timedelta(days=1), '내일 일')            # 오늘 뒤의 할 일은 보이지 않는다
+        status, body = self.get()
+        self.assertEqual((status, body['data']['month'], body['meta']['today']), (200, '2026-12', '2026-12-11'))
+        days = {d['date']: d for d in body['data']['days']}
+        self.assertEqual(list(days), ['2026-12-10', '2026-12-11'])
+        y, t = days['2026-12-10'], days['2026-12-11']
+        self.assertEqual(y['done'], [{'title': '끝낸 일', 'task_key': '기타'}])
+        self.assertEqual(y['missed'], [{'title': '못 한 일', 'state': 'OPEN', 'carried': True},
+                                       {'title': '미룬 일', 'state': 'POSTPONED', 'carried': False}])
+        self.assertEqual((t['skipped'], t['missed']), ([{'title': '건너뛴 일', 'task_key': '기타'}], []))
+        self.assertEqual([o['title'] for o in t['open']], ['못 한 일', '오늘 할 일'])
+
+    def test_달_범위와_형식(self):
+        self.todo(date(2026, 11, 30), '지난달 일')
+        self.assertEqual(self.get()[1]['data']['days'], [])
+        self.assertEqual([d['date'] for d in self.get('2026-11')[1]['data']['days']], ['2026-11-30'])
+        for bad in ('2026-13', '2026-1', 'abc'):
+            self.assertEqual(self.get(bad)[0], 400, bad)
+
+    def test_남의_것은_404(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.get()[0], 404)

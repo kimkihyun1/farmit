@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { createBrief, explainTodo, fetchTodayBriefs, setTodoDone, setTodoState } from '@/api/myfarm'
 import BaseButton from '@/components/common/BaseButton.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import FarmLogCalendar from '@/components/myfarm/FarmLogCalendar.vue'
 import { useToastStore } from '@/stores/toast'
 import { splitCitations } from '@/utils/chat'
 import { STATE_LABELS, carryText, sourceLabels, todoProgress, untilText } from '@/utils/myfarm'
@@ -12,6 +13,7 @@ import { STATE_LABELS, carryText, sourceLabels, todoProgress, untilText } from '
 // 오늘 것이 아직 없으면(아침 배치 전, 오늘 등록) 그 자리에서 한 번 만든다. 회원에게만 쓴다.
 // 지난날 못 한 일은 넘어와 "어제 하셨나요?"·"미룰까요/건너뛸까요?"를 묻는다 (REQ-AGT-010). 끝냄·건너뜀은 농사 일지에 남는다.
 // 할 일의 "어떻게 하나요?"를 누르면 재배 자료에서 찾은 방법 설명을 그 아래에 펼친다 (REQ-AGT-006).
+// 제목 줄의 달력 버튼은 고른 내 농사의 농사 일지 달력을 팝업(<dialog>)으로 띄운다 (REQ-AGT-012).
 const toast = useToastStore()
 
 const rows = ref(null) // [{ farm, brief }] · null = 불러오는 중
@@ -92,6 +94,21 @@ async function toggleHow(todo) {
   }
 }
 
+// ── 농사 일지 달력 팝업 (REQ-AGT-012) ── 열 때마다 달력을 새로 붙여 방금 체크한 것까지 읽는다
+const logDialog = ref(null)
+const logOpen = ref(false)
+async function openLog() {
+  logOpen.value = true
+  await nextTick()
+  logDialog.value.showModal()
+}
+function onLogClose() {
+  logOpen.value = false
+}
+function onLogBackdrop(e) {
+  if (e.target === logDialog.value) logDialog.value.close() // 바깥(어두운 곳)을 누르면 닫는다
+}
+
 onMounted(load)
 </script>
 
@@ -99,8 +116,26 @@ onMounted(load)
   <section class="card today-todos" aria-labelledby="today-todos-title">
     <header class="head">
       <h2 id="today-todos-title" class="title">내 농사 오늘 할 일</h2>
-      <span v-if="selected?.brief" class="progress">{{ todoProgress(selected.brief.todos) }}</span>
+      <div class="head-right">
+        <button v-if="selected" type="button" class="log-btn" aria-haspopup="dialog" @click="openLog">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M3 10h18M8 3v4M16 3v4" />
+          </svg>
+          농사 일지
+        </button>
+        <span v-if="selected?.brief" class="progress">{{ todoProgress(selected.brief.todos) }}</span>
+      </div>
     </header>
+
+    <dialog ref="logDialog" class="log-dialog" aria-label="농사 일지 달력" @close="onLogClose" @click="onLogBackdrop">
+      <FarmLogCalendar v-if="logOpen && selected" :farm-id="selected.farm.id">
+        <template #actions>
+          <button type="button" class="log-close" aria-label="닫기" @click="logDialog.close()">✕</button>
+        </template>
+      </FarmLogCalendar>
+    </dialog>
 
     <LoadingSpinner v-if="rows === null" label="오늘 할 일을 불러오는 중…" />
     <p v-else-if="failed" class="hint" role="alert">
@@ -239,6 +274,56 @@ onMounted(load)
   margin: 0;
   font-size: var(--font-size-lg);
   color: var(--color-heading);
+}
+.head-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+}
+.log-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius);
+  background: var(--color-background);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--color-heading);
+  cursor: pointer;
+}
+.log-btn:hover {
+  background: var(--color-background-mute);
+}
+.log-dialog {
+  width: min(640px, calc(100vw - 32px));
+  margin: auto; /* 전역 초기화가 dialog의 가운데 정렬(margin: auto)을 지운다 */
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-background);
+  overflow: auto;
+}
+.log-dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+.log-dialog :deep(.block) {
+  margin-bottom: 0;
+  box-shadow: none;
+}
+.log-close {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 1.1rem;
+  color: var(--color-text-muted);
+  cursor: pointer;
 }
 .progress,
 .hint,

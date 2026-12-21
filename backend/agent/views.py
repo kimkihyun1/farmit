@@ -1,6 +1,7 @@
 """내 농사·오늘 할 일 API (docs/api.md 2.11, REQ-AGT-001~004, 006). 남의 것은 404."""
 import logging
-from datetime import timedelta
+import re
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -30,7 +31,7 @@ from . import farmlog
 from . import plan as pl
 from . import explain as ex
 from . import roadmap as rm
-from .models import DailyBrief, DailyTodo, MyFarm
+from .models import DailyBrief, DailyTodo, FarmLog, MyFarm
 
 logger = logging.getLogger(__name__)
 MAX_FARMS = 5
@@ -148,6 +149,50 @@ def farm_plan(request, farm_id):
     today = _today_kst()
     p = pl.current(farm, today)
     return ok({'farm': farm_data(farm), 'plan': plan_data(p) if p else None}, {'today': today.isoformat()})
+
+
+# ── 농사 일지 달력 (REQ-AGT-012) ──────────────────────────────────
+MONTH_RE = re.compile(r'^(\d{4})-(0[1-9]|1[0-2])$')
+
+
+def month_log(farm, first, today):
+    """first가 1일인 한 달의 날짜별 했음·건너뜀(일지)과 못 한 일·아직(할 일). 기록이 있는 날만, 날짜 순."""
+    nxt = (first + timedelta(days=32)).replace(day=1)
+    days = {}
+
+    def day(d):
+        return days.setdefault(d, {'date': d.isoformat(), 'done': [], 'skipped': [], 'missed': [], 'open': []})
+
+    for r in FarmLog.objects.filter(farm=farm, log_date__gte=first, log_date__lt=nxt).order_by('log_date', 'id'):
+        day(r.log_date)['done' if r.result == 'DONE' else 'skipped'].append({'title': r.text, 'task_key': r.task_key})
+    todos = (DailyTodo.objects.filter(brief__farm=farm, brief__brief_date__gte=first, brief__brief_date__lt=nxt,
+                                      brief__brief_date__lte=today, state__in=['OPEN', 'POSTPONED'])
+             .select_related('brief').order_by('brief__brief_date', 'position', 'id'))
+    carried = set(DailyTodo.objects.filter(carried_from__in=todos).values_list('carried_from_id', flat=True))
+    for t in todos:
+        d = t.brief.brief_date
+        if d == today:   # 오늘은 하루가 남았다: 못 한 일이 아니라 아직
+            day(d)['open'].append({'title': t.title, 'state': t.state})
+        else:
+            day(d)['missed'].append({'title': t.title, 'state': t.state, 'carried': t.id in carried})
+    return [days[d] for d in sorted(days)]
+
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def farm_log(request, farm_id):
+    """농사 일지 달력. 저장된 일지·할 일만 읽는다 (LLM 없음)."""
+    farm = _mine(request.user).filter(pk=farm_id).first()
+    if farm is None:
+        return error(404, 'NOT_FOUND', '없는 내 농사입니다.')
+    today = _today_kst()
+    month = request.query_params.get('month') or today.strftime('%Y-%m')
+    m = MONTH_RE.match(month)
+    if m is None:
+        return _bad({'month': ['YYYY-MM 형식이어야 합니다.']})
+    first = date(int(m[1]), int(m[2]), 1)
+    return ok({'farm': farm_data(farm), 'month': month, 'days': month_log(farm, first, today)}, {'today': today.isoformat()})
 
 
 # ── 오늘 할 일 (REQ-AGT-003, 004) ──────────────────────────────────
