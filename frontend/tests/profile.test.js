@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import http from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import { profileForm, profilePatch } from '@/utils/profile'
+import { filterMarkets, profileForm, profilePatch } from '@/utils/profile'
 
 vi.mock('@/api/http', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
 
@@ -13,6 +13,7 @@ const me = {
   sido: '충청북도',
   sigungu: '충주시',
   interest_items: [{ item_id: 10, name: '사과' }],
+  interest_markets: [{ market_id: '110001', name: '서울가락' }],
   transport_cost_per_km: null,
   storage_cost_per_week: 3000,
   loss_rate: 0,
@@ -27,14 +28,28 @@ describe('내 정보 폼 ↔ PATCH 본문', () => {
     expect(form.loss_rate).toBe(0)
   })
 
-  it('관심 품목은 item_id 목록으로, 빈 숫자 칸은 보내지 않는다 (서버가 null을 받지 않음)', () => {
+  it('관심 품목·시장은 id 목록으로, 빈 숫자 칸은 보내지 않는다 (서버가 null을 받지 않음)', () => {
     expect(profilePatch(profileForm(me))).toEqual({
       sido: '충청북도',
       sigungu: '충주시',
       interest_item_ids: [10],
+      interest_market_ids: ['110001'],
       storage_cost_per_week: 3000,
       loss_rate: 0, // 0은 빈 칸이 아니다
     })
+  })
+})
+
+describe('관심 시장 검색', () => {
+  const markets = [
+    { market_id: '110001', name: '서울가락', sido: '서울특별시' },
+    { market_id: '370101', name: '안동', sido: '경상북도' },
+    { market_id: '370401', name: '구미', sido: '경상북도' },
+  ]
+  it('시장 이름이나 시도 일부로 찾고, 검색어가 없으면 빈 목록', () => {
+    expect(filterMarkets(markets, '가락').map((m) => m.name)).toEqual(['서울가락'])
+    expect(filterMarkets(markets, ' 경상 ').map((m) => m.name)).toEqual(['안동', '구미'])
+    expect(filterMarkets(markets, '')).toEqual([])
   })
 })
 

@@ -6,6 +6,7 @@ import { fieldErrors } from '@/api/interceptors'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseInput from '@/components/common/BaseInput.vue'
 import ItemPicker from '@/components/common/ItemPicker.vue'
+import MarketPicker from '@/components/common/MarketPicker.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { REGIONS } from '@/constants/regions'
 import { useAuthStore } from '@/stores/auth'
@@ -112,7 +113,7 @@ async function withdraw() {
       <!-- 한 번에 저장하는 폼 하나를 카드 둘로 나눈다: ① 내 지역·품목 ② 비용 설정(저장 버튼) -->
       <form class="settings" novalidate @submit.prevent="save">
         <div class="card">
-          <h2 class="card-title">내 지역·품목</h2>
+          <h2 class="card-title">내 지역·품목·시장</h2>
 
           <fieldset>
             <legend>위치 (시·군)</legend>
@@ -136,6 +137,7 @@ async function withdraw() {
           </fieldset>
 
           <ItemPicker v-model="form.interest_items" :error="first('interest_item_ids')" />
+          <MarketPicker v-model="form.interest_markets" :error="first('interest_market_ids')" />
         </div>
 
         <div class="card">

@@ -288,7 +288,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 }
 ```
 - 앱 시작 시 호출해서 `200`이면 로그인 상태, `401`이면 비로그인으로 판단한다.
-- `interest_markets`: 관심 시장. 시장 선택 상자에서 ★로 넣고 빼며 목록 맨 위에 보여 준다 (`docs/screens.md` 1절). 가입 응답(`POST /api/auth/signup`)에는 없다.
+- `interest_markets`: 관심 시장. 시장 선택 상자의 ★나 내 정보(SCR-015)의 관심 시장 고르기로 넣고 빼며 목록 맨 위에 보여 준다 (`docs/screens.md` 1절). 가입 응답(`POST /api/auth/signup`)에는 없다.
 - `chat_remaining_today`: 오늘(한국 시간) 남은 채팅 질문 수 = 하루 한도(20) − 오늘 보낸 질문 수 (REQ-NFR-008). 관리자(Django `is_staff`, 테스트·시연용)는 한도가 없어 `null`이고, 채팅 SSE의 `remaining_today`·증상 진단의 `meta.remaining_today`도 `null`이다.
 
 ---
@@ -382,10 +382,11 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 ```json
 {
   "data": [
-    { "item_id": 1, "name": "사과", "category": "과일", "is_storable": true, "is_forecast": true }
+    { "item_id": 1, "name": "사과", "category": "과일", "is_storable": true, "is_forecast": true, "forecast_weeks": 4 }
   ]
 }
 ```
+- `forecast_weeks`: 이번 주를 포함해 몇 주까지 가격을 예측하는지 (2026-12-21 추가). 가장 최근 기준 주 예측(`forecast`)의 최대 `horizon`이다. 품목마다 모델이 달라 2주·4주 등으로 다르다. 예측 품목이 아니거나 아직 예측이 없으면 `null`. 화면은 품목 선택 상자에 "가격 예측 4주"로 보여 준다.
 
 ---
 

@@ -7,7 +7,7 @@ import { optionSections } from '@/utils/searchSelect'
 // starrable이면 줄마다 ★ 버튼을 보여 주고(켜진 것 = pinned에 있는 값) 누르면 toggle 이벤트를 보낸다.
 const model = defineModel({ default: null }) // 고른 선택지의 value
 const props = defineProps({
-  options: { type: Array, required: true }, // [{ value, label, group }]
+  options: { type: Array, required: true }, // [{ value, label, group, badge? }] badge: 이름 옆 작은 표시 (예: '가격 예측')
   pinned: { type: Array, default: () => [] }, // 맨 위에 한 번 더 보여 줄 value 목록 (예: 관심 품목)
   pinnedLabel: { type: String, default: '' }, // 예: '관심 품목' (★ 버튼의 읽어 주는 이름에도 쓴다)
   starrable: { type: Boolean, default: false }, // ★ 버튼을 보여 줄지 (회원만)
@@ -32,6 +32,7 @@ const query = ref('')
 const active = ref(-1) // 화살표 키로 가리키는 줄 (목록 전체에서의 순서)
 
 const selectedLabel = computed(() => props.options.find((o) => o.value === model.value)?.label ?? '')
+const selectedBadge = computed(() => props.options.find((o) => o.value === model.value)?.badge ?? '')
 
 // 묶음마다 줄에 전체 순서(index)를 붙인다 → 화살표 키가 묶음을 넘어 이어서 움직인다
 const sections = computed(() => {
@@ -118,6 +119,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
       @click="open ? close() : show()"
     >
       <span class="value">{{ selectedLabel || placeholder }}</span>
+      <span v-if="selectedBadge" class="badge">{{ selectedBadge }}</span>
       <span class="caret" aria-hidden="true">▾</span>
     </button>
 
@@ -145,6 +147,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
               @click="pick(r.option)"
             >
               {{ r.option.label }}
+              <span v-if="r.option.badge" class="badge">{{ r.option.badge }}</span>
             </button>
             <button
               v-if="starrable"
@@ -294,6 +297,18 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   outline: none;
   box-shadow: var(--focus-ring);
   border-radius: var(--radius);
+}
+.badge {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  color: var(--color-primary);
+  vertical-align: middle;
+  white-space: nowrap;
 }
 .msg {
   margin: var(--space-1) 0 0;

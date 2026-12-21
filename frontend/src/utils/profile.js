@@ -6,6 +6,7 @@ export function profileForm(user) {
     sido: user.sido ?? '',
     sigungu: user.sigungu ?? '',
     interest_items: (user.interest_items ?? []).map(({ item_id, name }) => ({ item_id, name })),
+    interest_markets: (user.interest_markets ?? []).map(({ market_id, name }) => ({ market_id, name })),
     transport_cost_per_km: user.transport_cost_per_km ?? '',
     storage_cost_per_week: user.storage_cost_per_week ?? '',
     loss_rate: user.loss_rate ?? '',
@@ -20,9 +21,17 @@ export function profilePatch(form) {
     sido: form.sido,
     sigungu: form.sigungu,
     interest_item_ids: form.interest_items.map((it) => it.item_id),
+    interest_market_ids: form.interest_markets.map((m) => m.market_id),
   }
   for (const key of NUMBER_FIELDS) {
     if (form[key] !== '' && form[key] != null) body[key] = form[key]
   }
   return body
+}
+
+/** 관심 시장 고르기(MarketPicker)의 검색: 시장 이름이나 시도 이름에 검색어가 들어간 시장. 검색어가 비면 [] */
+export function filterMarkets(markets, query) {
+  const q = query.trim()
+  if (!q) return []
+  return markets.filter((m) => m.name.includes(q) || (m.sido ?? '').includes(q))
 }
