@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STAGES, aheadText, canRecommend, carryText, farmBody, sourceLabels, todoProgress } from '@/utils/myfarm'
+import { STAGES, aheadText, canRecommend, carryText, farmBody, sourceLabels, todoProgress, untilText, windowText } from '@/utils/myfarm'
 
 describe('내 농사 (SCR-019)', () => {
   it('남은 칸 수를 한 달 미만은 일, 그 뒤는 개월로 바꾼다', () => {
@@ -57,5 +57,13 @@ describe('오늘 할 일 문구', () => {
       { label: '기상특보', url: 'https://w', title: 'b' },
       { label: '팜잇 (aT 정산가격)', url: '', title: 'c' },
     ])
+  })
+
+  it('주간 계획 권장 시기 문구', () => {
+    expect(untilText('2026-12-13', '2026-12-11')).toBe('12월 13일까지')
+    expect(untilText('2026-12-11', '2026-12-11')).toBe('오늘까지')
+    expect(untilText(null, '2026-12-11')).toBe('')
+    expect(windowText('2026-12-11', '2026-12-13')).toBe('12월 11일 ~ 12월 13일')
+    expect(windowText('2026-12-11', '2026-12-11')).toBe('12월 11일')
   })
 })

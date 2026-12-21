@@ -26,12 +26,19 @@ from .models import DailyBrief, DailyTodo, MyFarm
 TODAY = date(2026, 12, 11)
 
 
-def fake_llm(answer, call=('farm_schedule',)):
-    """run_tools 대역: call의 도구를 실제로 실행(근거 번호가 매겨진다)한 뒤 answer(dict 또는 글자)를 답으로 돌려준다."""
+EMPTY_PLAN = {'summary': '', 'items': []}
+
+
+def fake_llm(answer, call=('farm_schedule',), plan_answer=EMPTY_PLAN):
+    """run_tools 대역: call의 도구를 실제로 실행(근거 번호가 매겨진다)한 뒤 answer(dict 또는 글자)를 답으로 돌려준다.
+    주간 계획 호출(시스템 프롬프트가 plan.SYSTEM)에는 plan_answer를 준다. 기본은 빈 계획 (오늘 할 일만 보는 테스트용)."""
+    from . import plan
+
     def run(system, messages, tools, execute, **kw):
         for name in call:
             execute(name, {})
-        text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+        reply = plan_answer if system == plan.SYSTEM else answer
+        text = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
         return ([llm.LlmResult(text=text, model='claude-haiku-5-5', input_tokens=100, output_tokens=40,
                                cache_read_tokens=50)], [(n, {}) for n in call])
     return mock.patch('rag.llm.run_tools', side_effect=run)
@@ -172,9 +179,10 @@ class DailyRunTest(Base):
         return count, run.call_count
 
     def test_없으면_만들고_다시_돌리면_건너뛴다(self):
-        self.assertEqual(self.run_at(7, 40), ({'made': 1, 'fallback': 0, 'failed': 0}, 1))
+        # 그 주 첫 생성: 주간 계획 1회 + 오늘 할 일 1회. 같은 주 다시 만들 때는 오늘 할 일 1회뿐
+        self.assertEqual(self.run_at(7, 40), ({'made': 1, 'fallback': 0, 'failed': 0}, 2))
         self.assertEqual(self.run_at(7, 50), ({'made': 0, 'fallback': 0, 'failed': 0}, 0))
-        self.assertEqual(self.run_at(8, 0, force=True)[0]['made'], 1)
+        self.assertEqual(self.run_at(8, 0, force=True), ({'made': 1, 'fallback': 0, 'failed': 0}, 1))
         self.assertEqual(DailyBrief.objects.count(), 1)
 
     def test_기준_시각_전에_만든_것은_다시_만든다(self):

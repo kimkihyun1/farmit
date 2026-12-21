@@ -37,8 +37,18 @@ export async function fetchRoadmap(id) {
 }
 
 /**
+ * 이번 주 계획 GET /api/farms/{id}/plan (REQ-AGT-011). 저장된 것만 읽는다 (그 주 첫 오늘 할 일을 만들 때 함께 만든다).
+ * 반환: { data: { farm, plan: { week_start, week_end, status, summary, created_at,
+ *          items: [{ id, title, reason, sources, window_start, window_end, state, carried_count }] } | null }, meta: { today } }
+ */
+export async function fetchPlan(id) {
+  const res = await http.get(`/farms/${id}/plan`)
+  return res.data
+}
+
+/**
  * 오늘 할 일 GET /api/briefs/today (REQ-AGT-003). 저장된 것만 읽는다.
- * 반환: { data: [{ farm, brief: { date, status, summary, created_at, todos: [{ id, title, reason, sources, done, done_at, state, carry_count, prompt }] } | null }],
+ * 반환: { data: [{ farm, brief: { date, status, summary, created_at, todos: [{ id, title, reason, sources, done, done_at, state, carry_count, prompt, window_end }] } | null }],
  *        meta: { today, disclaimer } }
  */
 export async function fetchTodayBriefs() {

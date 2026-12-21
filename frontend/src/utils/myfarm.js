@@ -54,3 +54,22 @@ export function sourceLabels(sources) {
   }
   return [...seen.values()].map((s) => ({ label: s.source_label, url: s.url || '', title: s.title }))
 }
+
+// 주간 계획 상태 (docs/api.md 2.11 plan.items.state). PLANNED는 표시하지 않는다
+export const PLAN_STATE_LABELS = { DONE: '끝냄', SKIPPED: '건너뜀', CARRIED: '다음 주로' }
+
+function md(iso) {
+  const [, m, d] = iso.split('-').map(Number)
+  return `${m}월 ${d}일`
+}
+
+/** 권장 시기 끝 → "12월 13일까지" (오늘이면 "오늘까지"). 계획에서 나오지 않은 할 일(null)이면 빈 글자 */
+export function untilText(windowEnd, today) {
+  if (!windowEnd) return ''
+  return windowEnd === today ? '오늘까지' : `${md(windowEnd)}까지`
+}
+
+/** 계획 항목의 권장 시기 → "12월 11일" · "12월 11일 ~ 12월 13일" */
+export function windowText(start, end) {
+  return start === end ? md(start) : `${md(start)} ~ ${md(end)}`
+}

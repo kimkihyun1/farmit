@@ -1,16 +1,16 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import http from '@/api/http'
-import { fetchFarms, fetchRoadmap } from '@/api/myfarm'
+import { fetchFarms, fetchPlan, fetchRoadmap } from '@/api/myfarm'
 import BaseButton from '@/components/common/BaseButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import FarmForm from '@/components/myfarm/FarmForm.vue'
 import { useAuthStore } from '@/stores/auth'
-import { aheadText, canRecommend } from '@/utils/myfarm'
+import { PLAN_STATE_LABELS, aheadText, canRecommend, windowText } from '@/utils/myfarm'
 
-// SCR-019 내 농사 (REQ-AGT-001·002, docs/api.md 2.11).
-// 내가 실제로 키우는 품목을 등록하고, 고른 내 농사의 전체 일정(지금 하는 일·앞으로 할 일)을 본다.
+// SCR-019 내 농사 (REQ-AGT-001·002·011, docs/api.md 2.11).
+// 내가 실제로 키우는 품목을 등록하고, 고른 내 농사의 이번 주 계획과 전체 일정(지금 하는 일·앞으로 할 일)을 본다.
 // 추가·수정은 같은 화면의 폼(FarmForm)으로 연다. 저장·삭제 뒤에는 목록을 다시 불러온다.
 const MAX_FARMS = 5
 const auth = useAuthStore()
@@ -48,6 +48,23 @@ async function loadRoadmap() {
     if (mySeq === seq) roadmap.value = res
   } catch {
     if (mySeq === seq) roadmapError.value = true
+  }
+  loadPlan(mySeq)
+}
+
+// ── 이번 주 계획 (REQ-AGT-011) ─────────────────────────
+// 계획은 홈에서 그 주 첫 오늘 할 일을 만들 때 함께 생긴다. 여기서는 읽기만 한다
+const plan = ref(undefined) // undefined = 불러오는 중 · null = 아직 없음 · { ... }
+const planError = ref(false)
+async function loadPlan(mySeq) {
+  plan.value = undefined
+  planError.value = false
+  if (!selectedId.value) return
+  try {
+    const res = await fetchPlan(selectedId.value)
+    if (mySeq === seq) plan.value = res.data.plan
+  } catch {
+    if (mySeq === seq) planError.value = true
   }
 }
 watch(selectedId, loadRoadmap)
@@ -155,6 +172,27 @@ const fmt = (v) => Number(v).toLocaleString('ko-KR', { maximumFractionDigits: 1 
             </BaseButton>
           </div>
         </div>
+
+        <section v-if="selected" class="card block" aria-labelledby="plan-title">
+          <h2 id="plan-title" class="card-title">이번 주 계획</h2>
+          <p v-if="planError" class="error" role="alert">이번 주 계획을 불러오지 못했습니다.</p>
+          <LoadingSpinner v-else-if="plan === undefined" label="계획을 불러오는 중…" />
+          <p v-else-if="!plan" class="hint">홈에서 오늘 할 일을 만들면 이번 주 계획도 함께 만들어집니다.</p>
+          <template v-else>
+            <p class="hint">{{ windowText(plan.week_start, plan.week_end) }} · {{ plan.summary }}</p>
+            <p v-if="plan.status === 'FALLBACK'" class="hint">
+              지금은 자세한 계획을 만들지 못해, 농작업일정에서 바로 확인되는 일만 넣었습니다.
+            </p>
+            <ul v-if="plan.items.length" class="steps">
+              <li v-for="i in plan.items" :key="i.id" :class="{ now: i.state === 'PLANNED' }">
+                <span class="task">{{ i.title }}</span>
+                <span v-if="PLAN_STATE_LABELS[i.state]" class="badge">{{ PLAN_STATE_LABELS[i.state] }}</span>
+                <span v-if="i.carried_count" class="badge">지난주부터</span>
+                <span class="period">{{ windowText(i.window_start, i.window_end) }}</span>
+              </li>
+            </ul>
+          </template>
+        </section>
 
         <section v-if="selected" class="card block" aria-labelledby="roadmap-title">
           <h2 id="roadmap-title" class="card-title">전체 일정</h2>

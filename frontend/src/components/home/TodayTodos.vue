@@ -5,7 +5,7 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useToastStore } from '@/stores/toast'
 import { splitCitations } from '@/utils/chat'
-import { STATE_LABELS, carryText, sourceLabels, todoProgress } from '@/utils/myfarm'
+import { STATE_LABELS, carryText, sourceLabels, todoProgress, untilText } from '@/utils/myfarm'
 
 // 홈의 "내 농사 오늘 할 일" (REQ-AGT-003·004, docs/api.md 2.11).
 // 내 농사마다 에이전트가 만든 할 일을 이유·근거와 함께 보여 주고 체크한다.
@@ -16,6 +16,7 @@ const toast = useToastStore()
 
 const rows = ref(null) // [{ farm, brief }] · null = 불러오는 중
 const disclaimer = ref('')
+const today = ref('') // 한국 날짜 YYYY-MM-DD (권장 시기 "오늘까지" 표시용)
 const failed = ref(false)
 const making = ref(new Set()) // 지금 만들고 있는 내 농사 id
 const selectedId = ref(null)
@@ -41,6 +42,7 @@ async function load() {
     const res = await fetchTodayBriefs()
     rows.value = res.data
     disclaimer.value = res.meta.disclaimer
+    today.value = res.meta.today
     selectedId.value = res.data[0]?.farm.id ?? null
     // 오늘 것이 없는 내 농사는 한 번씩 만든다 (서버가 하루 한 번으로 막는다)
     res.data.filter((r) => !r.brief).forEach((r) => make(r))
@@ -149,6 +151,9 @@ onMounted(load)
               <input type="checkbox" :checked="t.done" @change="toggle(t)" />
               <span class="todo-title">{{ t.title }}</span>
               <span v-if="carryText(t.carry_count) && !t.done" class="badge">{{ carryText(t.carry_count) }}</span>
+              <span v-if="untilText(t.window_end, today) && t.state === 'OPEN'" class="badge" title="이번 주 계획의 권장 시기">
+                {{ untilText(t.window_end, today) }}
+              </span>
             </label>
             <p v-if="STATE_LABELS[t.state]" class="ask">
               {{ STATE_LABELS[t.state] }}

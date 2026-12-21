@@ -1,5 +1,6 @@
 """내 농사·오늘 할 일 API (docs/api.md 2.11, REQ-AGT-001~004, 006). 남의 것은 404."""
 import logging
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -26,6 +27,7 @@ from rag.store import StoreUnavailable
 
 from . import brief
 from . import farmlog
+from . import plan as pl
 from . import explain as ex
 from . import roadmap as rm
 from .models import DailyBrief, DailyTodo, MyFarm
@@ -124,19 +126,44 @@ def farm_roadmap(request, farm_id):
     return ok({'farm': farm_data(farm), 'available': bool(rows), 'now': now, 'upcoming': upcoming}, meta)
 
 
+# ── 주간 계획 (REQ-AGT-011) ──────────────────────────────────
+
+
+def plan_data(p):
+    return {'week_start': p.week_start.isoformat(), 'week_end': (p.week_start + timedelta(days=6)).isoformat(),
+            'status': p.status, 'summary': p.summary, 'created_at': _kst_iso(p.created_at),
+            'items': [{'id': i.id, 'title': i.title, 'reason': i.reason, 'sources': i.sources,
+                       'window_start': i.window_start.isoformat(), 'window_end': i.window_end.isoformat(),
+                       'state': i.state, 'carried_count': i.carried_count} for i in p.items.all()]}
+
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def farm_plan(request, farm_id):
+    """이번 주 계획. 저장된 것만 읽는다 (계획은 그 주 첫 오늘 할 일을 만들 때 함께 만든다). 없으면 plan null."""
+    farm = _mine(request.user).filter(pk=farm_id).first()
+    if farm is None:
+        return error(404, 'NOT_FOUND', '없는 내 농사입니다.')
+    today = _today_kst()
+    p = pl.current(farm, today)
+    return ok({'farm': farm_data(farm), 'plan': plan_data(p) if p else None}, {'today': today.isoformat()})
+
+
 # ── 오늘 할 일 (REQ-AGT-003, 004) ──────────────────────────────────
 
 
 def todo_data(todo):
     return {'id': todo.id, 'title': todo.title, 'reason': todo.reason, 'sources': todo.sources,
             'done': todo.done_at is not None, 'done_at': _kst_iso(todo.done_at) if todo.done_at else None,
-            'state': todo.state, 'carry_count': todo.carry_count, 'prompt': farmlog.prompt(todo)}
+            'state': todo.state, 'carry_count': todo.carry_count, 'prompt': farmlog.prompt(todo),
+            'window_end': todo.plan_item.window_end.isoformat() if todo.plan_item else None}
 
 
 def brief_data(b):
     return {'date': b.brief_date.isoformat(), 'status': b.status, 'summary': b.summary,
             'created_at': _kst_iso(b.created_at),
-            'todos': [todo_data(t) for t in b.todos.select_related('carried_from')]}
+            'todos': [todo_data(t) for t in b.todos.select_related('carried_from', 'plan_item')]}
 
 
 @api_view(['GET'])
@@ -182,7 +209,7 @@ class TodoSerializer(serializers.Serializer):
 @permission_classes([IsAuthenticated])
 def todo_detail(request, todo_id):
     """할 일 체크·건너뜀·내일로 미룸. 끝냄·건너뜀은 농사 일지에 남고, 되돌리면 지운다 (farmlog.set_state)."""
-    todo = (DailyTodo.objects.select_related('brief__farm__item', 'carried_from')
+    todo = (DailyTodo.objects.select_related('brief__farm__item', 'carried_from', 'plan_item')
             .filter(pk=todo_id, brief__farm__user=request.user).first())
     if todo is None:
         return error(404, 'NOT_FOUND', '없는 할 일입니다.')

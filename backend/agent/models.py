@@ -79,6 +79,9 @@ class DailyTodo(models.Model):
     carried_from = models.OneToOneField('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='carried_to')
     # carry_count: 몇 번 넘어왔나. 0 = 오늘 새로 만든 일
     carry_count = models.PositiveSmallIntegerField(default=0)
+    # plan_item: 이 할 일이 나온 주간 계획 항목. NULL = 계획 없이 그날 만든 일 (2026-12-21 추가)
+    #   계획 항목이 있으면 window로 이월을 정한다 (farmlog.to_carry)
+    plan_item = models.ForeignKey('PlanItem', on_delete=models.SET_NULL, null=True, blank=True, related_name='todos')
     # created_at: UTC
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -112,3 +115,57 @@ class FarmLog(models.Model):
     class Meta:
         db_table = 'farm_log'
         indexes = [models.Index(fields=['farm', 'log_date'], name='idx_farm_log_date')]
+
+
+# 내 농사 1건의 한 주 계획 (erd.md 3절, 2026-12-21 추가, REQ-AGT-011). 그 주 첫 할 일을 만들 때 한 번 만든다
+class WeeklyPlan(models.Model):
+    STATUSES = [('OK', '에이전트가 만듦'), ('FALLBACK', '농작업일정·넘어온 일로 만듦')]
+
+    # farm: 내 농사 FK. 내 농사를 지우면 함께 삭제된다
+    farm = models.ForeignKey(MyFarm, on_delete=models.CASCADE)
+    # week_start: 그 주 월요일 (한국 날짜)
+    week_start = models.DateField()
+    # summary: 이번 주를 한 문장으로
+    summary = models.CharField(max_length=300)
+    # status: OK = LLM 에이전트가 만듦, FALLBACK = LLM 실패로 농작업일정과 지난주 못 끝낸 일로 만듦
+    status = models.CharField(max_length=10, choices=STATUSES)
+    # model, input_tokens, output_tokens, tool_calls: 비용 집계용 (REQ-NFR-008). FALLBACK이면 빈 값·0
+    model = models.CharField(max_length=50, blank=True)
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    tool_calls = models.PositiveSmallIntegerField(default=0)
+    # created_at: UTC
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'weekly_plan'
+        # 같은 내 농사의 같은 주는 한 행 (주 1회)
+        constraints = [models.UniqueConstraint(fields=['farm', 'week_start'], name='uk_weekly_plan')]
+
+
+# 주간 계획 항목 1건 (erd.md 3절, 2026-12-21 추가). 권장 시기(window)는 서버가 검증한 날짜만 저장한다
+class PlanItem(models.Model):
+    STATES = [('PLANNED', '할 예정'), ('DONE', '끝냄'), ('SKIPPED', '건너뜀'), ('CARRIED', '다음 주로 넘김')]
+
+    # plan: 주간 계획 FK. 계획을 지우면 함께 삭제된다
+    plan = models.ForeignKey(WeeklyPlan, on_delete=models.CASCADE, related_name='items')
+    # position: 보여 줄 순서 (1부터)
+    position = models.PositiveSmallIntegerField()
+    # task_key: 작업 이름 (farmlog.task_key와 같은 규칙). 일지와 맞춰 볼 때 쓴다
+    task_key = models.CharField(max_length=50)
+    # title, reason: 할 일과 이유
+    title = models.CharField(max_length=100)
+    reason = models.CharField(max_length=500)
+    # window_start, window_end: 권장 시기 (한국 날짜). 그 주 안, 계획을 만든 날 이후만 저장한다
+    window_start = models.DateField()
+    window_end = models.DateField()
+    # sources: 근거 목록 [{title, source_label, url, source_type}]. 비어 있는 항목은 저장하지 않는다
+    sources = models.JSONField(default=list)
+    # state: PLANNED 할 예정 · DONE 끝냄 · SKIPPED 건너뜀 · CARRIED 권장 시기가 지나 다음 주 계획 후보로 넘김
+    state = models.CharField(max_length=10, choices=STATES, default='PLANNED')
+    # carried_count: 다음 주로 몇 번 넘어왔나. 0 = 이번 주에 처음 계획한 일
+    carried_count = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = 'plan_item'
+        ordering = ['position', 'id']

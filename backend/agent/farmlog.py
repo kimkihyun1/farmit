@@ -7,8 +7,10 @@
   · 넘어온 일을 처음 보여 줄 때는 "어제 하셨나요?"를 묻는다 (체크 안 함 ≠ 안 함, 깜빡했을 수 있다)
   · 두 번 넘어오면 "미룰까요 / 건너뛸까요"를 묻는다
   · 세 번 넘어와도 손대지 않은 일은 더 넘기지 않는다 (회원이 미룸을 고른 일은 계속 넘긴다)
-  · 제목에 날짜가 박힌 일("12월 7주 판매 계획", "내일 비 오기 전에 …")은 그날 할 일이라 넘기지 않는다.
-    권장 시기를 아는 주간 계획이 생기기 전까지 쓰는 규칙이다. 회원이 미룸을 고른 일은 날짜가 있어도 넘긴다
+  · 주간 계획에서 나온 일(plan_item)은 권장 시기(window)로 정한다: 오늘이 window_end 이하면 넘기고, 지났으면 넘기지 않는다.
+    넘기지 않은 계획 항목은 아직(PLANNED)으로 남아 다음 주 계획 맨 앞에 다시 들어간다 (plan.ensure). 미룸을 골랐어도 같다
+  · 계획에서 나오지 않은 일은 제목에 날짜가 박혀 있으면("12월 7주 판매 계획", "내일 비 오기 전에 …") 그날 할 일이라 넘기지 않는다.
+    회원이 미룸을 고른 일은 날짜가 있어도 넘긴다
 """
 import re
 from datetime import timedelta
@@ -17,7 +19,7 @@ from django.db import transaction
 
 from farming import schedule as sch
 
-from .models import DailyBrief, DailyTodo, FarmLog
+from .models import DailyBrief, DailyTodo, FarmLog, PlanItem
 
 LOG_DAYS = 14        # 에이전트에 보여 줄 최근 일지 기간
 LOG_LINES = 20       # 일지 줄 수 상한 (질문이 길어지지 않게)
@@ -64,6 +66,9 @@ def set_state(todo, state, now, today):
                 'task_key': task_key(todo.title, sch.load_rows(farm.item))})
         else:
             FarmLog.objects.filter(todo=todo, source='AUTO').delete()
+        if todo.plan_item_id:            # 계획 항목도 함께: 끝냄·건너뜀이면 그대로, 되돌리면 할 예정으로
+            PlanItem.objects.filter(pk=todo.plan_item_id).exclude(state='CARRIED').update(
+                state=state if state in ('DONE', 'SKIPPED') else 'PLANNED')
     return todo
 
 
@@ -77,13 +82,20 @@ def to_carry(farm, today):
     prev = DailyBrief.objects.filter(farm=farm, brief_date__lt=today).order_by('-brief_date').first()
     if prev is None:
         return []
-    rows = prev.todos.filter(state__in=['OPEN', 'POSTPONED'], carried_to__isnull=True)
-    return [t for t in rows if t.state == 'POSTPONED' or (t.carry_count < MAX_CARRY and not dated(t.title))]
+    rows = prev.todos.filter(state__in=['OPEN', 'POSTPONED'], carried_to__isnull=True).select_related('plan_item')
+    return [t for t in rows if _carry(t, today)]
+
+
+def _carry(todo, today):
+    """이 할 일을 오늘로 넘길지. 회원이 미룸을 골랐거나, 세 번 넘어오기 전이고 날짜에 묶이지 않은 일만 넘긴다."""
+    if todo.plan_item is not None:       # 계획 항목: 날짜는 window가 정한다 (제목 정규식은 보지 않는다)
+        return today <= todo.plan_item.window_end and (todo.state == 'POSTPONED' or todo.carry_count < MAX_CARRY)
+    return todo.state == 'POSTPONED' or (todo.carry_count < MAX_CARRY and not dated(todo.title))
 
 
 def carried_copy(todo, brief, position):
     return DailyTodo(brief=brief, position=position, title=todo.title, reason=todo.reason, sources=todo.sources,
-                     carried_from=todo, carry_count=todo.carry_count + 1)
+                     carried_from=todo, carry_count=todo.carry_count + 1, plan_item=todo.plan_item)
 
 
 def prompt(todo):
