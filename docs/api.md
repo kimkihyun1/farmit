@@ -426,14 +426,15 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 ```json
 {
   "data": [
-    { "market_id": "250001", "name": "대전오정", "sido": "대전광역시", "is_reference": false },
-    { "market_id": "250003", "name": "대전노은", "sido": "대전광역시", "is_reference": false },
-    { "market_id": "340101", "name": "천안", "sido": "충청남도", "is_reference": false },
-    { "market_id": "330101", "name": "청주", "sido": "충청북도", "is_reference": false },
-    { "market_id": "110001", "name": "서울가락", "sido": "서울특별시", "is_reference": true }
+    { "market_id": "250001", "name": "대전오정", "sido": "대전광역시", "is_reference": false, "lat": 36.35876, "lng": 127.4066 },
+    { "market_id": "250003", "name": "대전노은", "sido": "대전광역시", "is_reference": false, "lat": 36.36496, "lng": 127.32066 },
+    { "market_id": "340101", "name": "천안", "sido": "충청남도", "is_reference": false, "lat": 36.8607, "lng": 127.14961 },
+    { "market_id": "330101", "name": "청주", "sido": "충청북도", "is_reference": false, "lat": 36.64857, "lng": 127.46472 },
+    { "market_id": "110001", "name": "서울가락", "sido": "서울특별시", "is_reference": true, "lat": 37.49327, "lng": 127.1112 }
   ]
 }
 ```
+- `lat`·`lng`: 시장 위도·경도(숫자). 홈의 도매시장 가격 지도가 쓴다 (2026-12-22 추가).
 
 ---
 
@@ -520,7 +521,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 #### `GET /api/prices/compare` — 시장 간 비교
 | 인증 | 화면 | REQ |
 |---|---|---|
-| 전체 | SCR-004 | REQ-PRC-003 |
+| 전체 | SCR-003, SCR-004 | REQ-PRC-003 |
 
 | 쿼리 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
@@ -590,12 +591,24 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 - Flink가 채우는 `realtime_price`에서 읽는다 (K27). `trade_date`는 **정산일자**라 전날 오후 경매분도 포함한다 (`settle_price`와 같은 기준).
 - `live`/`closed` 경계는 17시: 대부분 11시쯤 끝나지만 안동·광주각화·진주 등은 13시 넘어서도 낙찰이 있어 수집기가 17시까지 돈다 (00~12시 3분마다, 12~17시 30분마다. 2026-11-19 12시 → 17시: 12시 이후 낙찰이 당일 가격에서 빠져서).
 - `live`는 "17시 전"이라는 뜻일 뿐, 그 시장의 경매가 진행 중인지는 알려 주지 않는다 (aT API에 경매 종료 신호가 없다). 화면은 `last_auction_at`으로 나눠 보여 준다: 최근 1시간 안이면 경매 중, 아니면 마지막 낙찰 시각만 (전날 저녁 낙찰이면 "어제 22:10 낙찰"). 가격 화면 표는 경매 중인 시장을 위로 올린다.
-- `market_id`가 없으면 수집 대상 시장(`market.is_collect`)을 모두 돌려주고, 거래가 없는 시장도 `status: "no_trade"`, 가격 `null`, `volume_kg: 0`, `trade_count: 0`으로 넣는다. 가락도 수집 대상이라 넣는다. 홈 카드는 이 중 거래가 있는 시장을 거래량 순으로 4곳만 보여 준다. 크게 보여 주는 시장은 회원의 관심 시장 → 회원과 같은 시도의 시장 → 거래량 1위 순으로 고른다 (화면에서 고름).
+- `market_id`가 없으면 수집 대상 시장(`market.is_collect`)을 모두 돌려주고, 거래가 없는 시장도 `status: "no_trade"`, 가격 `null`, `volume_kg: 0`, `trade_count: 0`으로 넣는다. 가락도 수집 대상이라 넣는다. 홈은 모든 시장을 지도에 표시하고 거래가 있는 시장은 옆 목록에 비싼 순으로 보여 준다 (2026-12-22). 처음 고르는 시장은 회원의 관심 시장 → 회원과 같은 시도의 시장 → 거래량 1위 순으로 고른다 (화면에서 고름).
 - `prev_trade_date`·`prev_avg_price`: 그 시장의 직전 거래일과 그날 확정 가격(`settle_price`, 전 등급 `ALL`). 오늘보다 앞선 14일 안에서 가장 늦은 날이며, 없으면 둘 다 `null`. 화면이 "직전 거래일 대비 ▲120원 (+3.6%)"을 계산한다 (2026-11-27 추가). 오늘 값은 확정 전이라 등락은 참고용이다.
 - `meta.collected_at`: 오늘 정산일자로 끝난 마지막 수집 시각 (`collect_log`의 `at_auction`, 실패 제외).
 - 다음 날 정산이 들어오면 확정 가격은 `/api/prices/daily`에서 본다 (REQ-PRC-004). 이 API에는 "확정" 상태가 없다.
 
 **오류**: `400 VALIDATION_ERROR`(`item_id` 없음·숫자 아님), `404 NOT_FOUND`(없는 품목·시장), `503 DATA_NOT_READY`(오늘 정산일자로 끝난 수집이 아직 없음)
+
+#### `GET /api/map-config` — 지도 설정
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 전체 | SCR-003 | REQ-PRC-003, REQ-PRC-004 |
+
+**200**
+```json
+{ "data": { "naver_map_client_id": "abcd1234" } }
+```
+- 홈의 도매시장 가격 지도가 네이버 지도 스크립트를 부를 때 쓰는 공개 Client ID (`.env`의 `NAVER_MAP_CLIENT_ID`). 네이버 콘솔에 등록한 웹 서비스 URL에서만 동작한다. Client Secret은 쓰지도 내려 주지도 않는다 (2026-12-22 추가).
+- 설정하지 않았으면 `null`. 화면은 지도 자리에 안내를 보여 주고 시장 목록은 그대로 쓴다.
 
 ### 2.4 알림 (회원 전용) · 과거 사례
 

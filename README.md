@@ -247,7 +247,9 @@ docker compose -f infra/docker-compose.yml exec backend python manage.py test
 | 보도자료 | 농식품부·농진청·정책브리핑 | 공공누리 제1유형 (robots.txt 허용 범위, 사진·첨부 제외) | 검색, 정부 발표 알림 |
 | 한국어 위키백과 | 위키미디어 재단 | CC BY-SA 4.0 | 용어 풀이 보조 |
 | 자동차 길찾기 (도로 거리·통행료) | 카카오모빌리티 | 카카오 API 이용약관 | 운송비 계산 |
-| 시군구 대표 좌표, 도매시장 위치 | OpenStreetMap (Nominatim) | ODbL (© OpenStreetMap contributors) | 회원 위치, 시장까지 거리 |
+| 시군구 대표 좌표 | OpenStreetMap (Nominatim) | ODbL (© OpenStreetMap contributors) | 회원 위치, 시장까지 거리 |
+| 도매시장 위치 | OpenStreetMap (7곳은 시장 장소·주소 자료로 보정) | ODbL (© OpenStreetMap contributors) | 시장까지 거리, 도매시장 가격 지도 |
+| 배경 지도 (Maps JavaScript API v3) | 네이버 클라우드 | 네이버 클라우드 Maps 이용약관. 지도 위 로고·저작권 표시를 가리지 않음 | 홈 도매시장 가격 지도 |
 | 작물 질병 진단 이미지 (153·147·146) | 한국지능정보사회진흥원(NIA) AI 허브 | AI 허브 이용정책 | 사진 분류 실험 모델 학습에만 사용. 서비스에 연결하지 않았고 데이터는 이 저장소에 없다 |
 
 자료별 이용 조건은 [docs/requirements.md](docs/requirements.md) 6절과 서비스의 "데이터 출처" 화면에도 적었습니다.

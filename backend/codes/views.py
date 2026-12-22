@@ -38,8 +38,9 @@ def markets(request):
     q = request.query_params.get('q', '').strip()
     if q:
         qs = qs.filter(name__icontains=q)
-    data = [{'market_id': m.market_id, 'name': m.name, 'sido': m.sido, 'is_reference': m.is_reference}
-            for m in qs]
+    # lat·lng: 홈 화면의 도매시장 지도 표시용 (숫자로 돌려준다)
+    data = [{'market_id': m.market_id, 'name': m.name, 'sido': m.sido, 'is_reference': m.is_reference,
+             'lat': float(m.lat), 'lng': float(m.lng)} for m in qs]
     return ok(data)
 
 
