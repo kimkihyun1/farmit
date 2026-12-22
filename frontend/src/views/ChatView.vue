@@ -41,8 +41,10 @@ const fileInput = ref(null)
 
 const deletingId = ref(null) // 지우는 중인 대화. 그동안은 질문을 보내지 않는다 (지워지는 대화에 붙지 않게)
 
+const openingId = ref(null) // 불러오는 중인 대화. 그동안도 보내지 않는다 (보고 있던 앞 대화에 붙지 않게)
+
 const canSend = computed(
-  () => !sending.value && !photoLoading.value && deletingId.value === null && (question.value.trim().length > 0 || !!photo.value) && remaining.value !== 0,
+  () => !sending.value && !photoLoading.value && deletingId.value === null && openingId.value === null && (question.value.trim().length > 0 || !!photo.value) && remaining.value !== 0,
 )
 
 let controller = null
@@ -92,7 +94,13 @@ async function send() {
           sessionId.value = data.session_id
           setRemaining(data.remaining_today)
           // 서버는 사진을 저장하지 않는다. 대화를 다시 열 때 보이게 작은 사본을 이 브라우저에 둔다
-          if (shown) thumbnailDataUrl(shown).then((small) => saveChatPhoto(data.session_id, userIndex, small)).catch(() => {})
+          // 줄이는 사이 로그아웃했으면(사진을 모두 지운 뒤) 넣지 않는다
+          const owner = auth.user?.username
+          if (shown) {
+            thumbnailDataUrl(shown)
+              .then((small) => auth.user?.username === owner && saveChatPhoto(data.session_id, userIndex, small))
+              .catch(() => {})
+          }
         } else {
           applyChatEvent(reply, name, data)
           // 사진의 작물을 되물었으면 그 사진을 기억해 둔다 → 다음에 작물 이름만 보내면 함께 보낸다
@@ -136,20 +144,29 @@ const sessions = ref([])
 const sessionsTotal = ref(0)
 const sessionsLoading = ref(false)
 const sessionsError = ref('')
-const openingId = ref(null) // 불러오는 중인 대화
 const listOpen = ref(false) // 모바일에서 목록 펼침
 
+let listSeq = 0 // 새 대화가 목록에 들어올 때마다 1 늘린다. 그 전에 보낸 목록 요청의 응답은 낡은 것이라 다시 받는다
+
+// 목록 요청과 삭제는 서로 겹치지 않게 한다 (한쪽이 끝날 때까지 다른 쪽은 시작하지 않는다)
+// → 삭제 전에 보낸 목록 응답이 늦게 와서 지운 대화나 옛 전체 개수를 되살리는 일이 없다
 async function loadSessions(more = false) {
+  if (sessionsLoading.value || deletingId.value !== null) return
   sessionsLoading.value = true
   sessionsError.value = ''
   try {
-    // 받은 개수로 다음 쪽을 정한다 → 대화를 지워 뒤의 대화가 앞당겨져도 건너뛰지 않는다
-    const page = more ? Math.floor(sessions.value.length / SESSION_PAGE_SIZE) + 1 : 1
-    const { data, meta } = await fetchChatSessions(page, SESSION_PAGE_SIZE)
-    // 더 보기 사이에 새 대화가 앞에 붙었으면 같은 대화가 두 번 올 수 있어 id로 거른다
-    const seen = new Set(more ? sessions.value.map((s) => s.id) : [])
-    sessions.value = [...(more ? sessions.value : []), ...data.filter((s) => !seen.has(s.id))]
-    sessionsTotal.value = meta.total
+    let seq, res
+    do {
+      seq = listSeq
+      // 받은 개수로 다음 쪽을 정한다 → 대화를 지워 뒤의 대화가 앞당겨져도 건너뛰지 않는다
+      const page = more ? Math.floor(sessions.value.length / SESSION_PAGE_SIZE) + 1 : 1
+      res = await fetchChatSessions(page, SESSION_PAGE_SIZE)
+    } while (seq !== listSeq)
+    // 이미 받은 대화가 다시 올 수 있어 id로 거르고, 서버와 같은 최근 순(id 큰 순)으로 맞춘다
+    const kept = more ? sessions.value : []
+    const seen = new Set(kept.map((s) => s.id))
+    sessions.value = [...kept, ...res.data.filter((s) => !seen.has(s.id))].sort((a, b) => b.id - a.id)
+    sessionsTotal.value = res.meta.total
   } catch {
     sessionsError.value = '이전 대화를 불러오지 못했습니다.'
   } finally {
@@ -170,12 +187,23 @@ onMounted(async () => {
 
 // 새 대화의 첫 질문이 저장되면 목록 맨 위에 넣는다 (서버 제목 = 질문 앞 40자, api.md 2.7)
 function addSessionToList(id, firstQuestion) {
+  listSeq += 1
+  if (sessions.value.some((s) => s.id === id)) return // 목록 응답에 먼저 들어 있었다
   sessions.value.unshift({ id, title: firstQuestion.slice(0, 40), created_at: new Date().toISOString() })
   sessionsTotal.value += 1
 }
 
+let openSeq = 0 // 여러 대화를 빠르게 눌러도 마지막에 누른 대화만 보여 준다
+
+// 불러오는 중이던 대화를 취소한다: 응답이 늦게 와도 보여 주지 않는다
+function cancelOpening() {
+  openSeq += 1
+  openingId.value = null
+}
+
 function newChat() {
   if (sending.value) return
+  cancelOpening()
   askedPhoto = ''
   messages.value = []
   sessionId.value = null
@@ -183,10 +211,10 @@ function newChat() {
   listOpen.value = false
 }
 
-let openSeq = 0 // 여러 대화를 빠르게 눌러도 마지막에 누른 대화만 보여 준다
 async function openSession(id) {
-  if (sending.value) return
+  if (sending.value || deletingId.value !== null) return
   if (id === sessionId.value) {
+    cancelOpening()
     listOpen.value = false
     return
   }
@@ -211,14 +239,16 @@ async function openSession(id) {
 }
 
 async function removeSession(s) {
-  if (sending.value || deletingId.value !== null) return
+  if (sending.value || sessionsLoading.value || deletingId.value !== null) return
   if (!window.confirm(`'${s.title}' 대화를 삭제할까요? 되돌릴 수 없습니다.`)) return
   deletingId.value = s.id
   sessionsError.value = ''
+  let alreadyGone = false // 404 = 다른 탭에서 이미 지운 대화
   try {
     await deleteChatSession(s.id)
   } catch (e) {
-    if (e.apiError?.status !== 404) { // 404 = 다른 탭에서 이미 지운 대화 → 목록에서만 뺀다
+    alreadyGone = e.apiError?.status === 404
+    if (!alreadyGone) {
       sessionsError.value = '대화를 삭제하지 못했습니다.'
       return
     }
@@ -228,16 +258,15 @@ async function removeSession(s) {
   removeChatPhotos(s.id)
   sessions.value = sessions.value.filter((x) => x.id !== s.id)
   sessionsTotal.value = Math.max(0, sessionsTotal.value - 1)
-  if (openingId.value === s.id) { // 여는 중이던 대화면 응답이 와도 보여 주지 않는다
-    openSeq += 1
-    openingId.value = null
-  }
+  if (openingId.value === s.id) cancelOpening()
   if (sessionId.value === s.id) { // 보고 있던 대화면 빈 새 대화로
     askedPhoto = ''
     messages.value = []
     sessionId.value = null
   }
-  if (sessions.value.length < sessionsTotal.value) loadSessions(true) // 빈자리를 다음 대화로 채운다
+  // 빈자리를 다음 대화로 채운다. 다른 탭에서 지운 대화였으면 이 목록이 낡은 것이라 처음부터 다시 받는다
+  if (alreadyGone) loadSessions()
+  else if (sessions.value.length < sessionsTotal.value) loadSessions(true)
 }
 
 function onKeydown(e) {
@@ -275,7 +304,7 @@ function onKeydown(e) {
               type="button"
               class="s-open"
               :aria-current="s.id === sessionId ? 'true' : undefined"
-              :disabled="sending"
+              :disabled="sending || deletingId !== null"
               @click="openSession(s.id)"
             >
               <span class="s-title">{{ s.title }}</span>
@@ -287,7 +316,7 @@ function onKeydown(e) {
             <button
               type="button"
               class="s-delete"
-              :disabled="sending || deletingId !== null"
+              :disabled="sending || sessionsLoading || deletingId !== null"
               :aria-label="`대화 삭제: ${s.title}`"
               title="대화 삭제"
               @click="removeSession(s)"
@@ -300,7 +329,7 @@ function onKeydown(e) {
           v-if="sessions.length < sessionsTotal"
           type="button"
           class="more"
-          :disabled="sessionsLoading"
+          :disabled="sessionsLoading || deletingId !== null"
           @click="loadSessions(true)"
         >
           더 보기

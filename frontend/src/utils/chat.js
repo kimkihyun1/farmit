@@ -79,7 +79,11 @@ function readPhotoStore() {
   }
 }
 
+// 지운 대화의 id. 사진 줄이기가 삭제보다 늦게 끝나도 지운 대화의 사진을 다시 넣지 않는다 (대화 id는 다시 쓰이지 않는다)
+const removedSessions = new Set()
+
 export function saveChatPhoto(sessionId, userIndex, dataUrl) {
+  if (removedSessions.has(sessionId)) return
   const key = `${sessionId}:${userIndex}`
   const list = [...readPhotoStore().filter(([k]) => k !== key), [key, dataUrl]].slice(-PHOTO_STORE_MAX)
   // 저장 공간이 모자라면 오래된 사진부터 버리고 다시 넣는다
@@ -99,6 +103,7 @@ export function loadChatPhoto(sessionId, userIndex) {
 
 /** 대화를 지우면 이 브라우저에 둔 그 대화의 사진도 지운다 */
 export function removeChatPhotos(sessionId) {
+  removedSessions.add(sessionId)
   const list = readPhotoStore().filter(([k]) => !k.startsWith(`${sessionId}:`))
   try {
     globalThis.localStorage?.setItem(PHOTO_STORE_KEY, JSON.stringify(list))

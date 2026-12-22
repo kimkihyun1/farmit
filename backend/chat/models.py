@@ -18,13 +18,18 @@ class ChatSession(models.Model):
         """회원이 대화를 지운다: 글(제목·질문·답변·출처)은 비우고 행은 남긴다.
 
         행까지 지우면 오늘 질문 수(REQ-NFR-008)가 줄어 하루 한도가 되살아나고, LLM 비용 집계용 토큰 기록도 사라진다.
+        반환: 지웠으면 True, 그사이 다른 요청이 이미 지웠으면 False (처음 지운 시각을 바꾸지 않는다).
         """
         with transaction.atomic():
-            ChatSession.objects.select_for_update().get(pk=self.pk)   # add_answer와 겹치지 않게
-            self.title = ''
-            self.deleted_at = timezone.now()
-            self.save(update_fields=['title', 'deleted_at'])
-            self.messages.update(content='', sources=[])
+            # 질문 저장(chat/views.py messages)·add_answer와 같은 행을 잠가 서로 겹치지 않게 한다
+            locked = ChatSession.objects.select_for_update().filter(pk=self.pk, deleted_at=None).first()
+            if locked is None:
+                return False
+            locked.title = ''
+            locked.deleted_at = timezone.now()
+            locked.save(update_fields=['title', 'deleted_at'])
+            locked.messages.update(content='', sources=[])
+            return True
 
     def add_answer(self, content, sources, **fields):
         """답변을 저장한다. 답변을 만드는 사이 회원이 대화를 지웠으면 글 없이 토큰만 남긴다."""

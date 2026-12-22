@@ -353,6 +353,32 @@ class DiagnoseTests(Base):
         self.assertEqual(ChatMessage.objects.filter(role='user').count(), before + 1)
         self.assertTrue(ChatMessage.objects.filter(role='assistant', intent='병해충', sources__isnull=False).exists())
 
+    def with_cache_tokens(self):
+        r = self.complete.return_value
+        r.cache_read_tokens, r.cache_write_tokens = 30, 20
+        return r
+
+    def test_history_keeps_format_and_adds_up_usage(self):
+        self.with_cache_tokens()
+        self.post()
+        m = ChatMessage.objects.get(role='assistant')
+        self.assertEqual((m.content, m.intent), ('[증상 진단 후보] 탄저병, 갈색무늬병, 셋째', '병해충'))
+        self.assertEqual([s['n'] for s in m.sources], [1, 2])
+        self.assertEqual((m.input_tokens, m.output_tokens, m.latency_ms), (150, 40, 5))   # 입력 = 기본 100 + 캐시 읽기 30 + 쓰기 20
+
+    def test_deleted_while_diagnosing_keeps_only_usage(self):
+        r = self.with_cache_tokens()
+
+        def erase_then_answer(*args, **kwargs):   # 진단을 만드는 사이 다른 탭에서 지움
+            ChatSession.objects.get(user=self.user).erase()
+            return r
+        self.complete.side_effect = erase_then_answer
+        res = self.post()
+        self.assertEqual((res.status_code, res.json()['meta']['remaining_today']), (200, 19))
+        self.assertEqual([(x.content, x.sources) for x in ChatMessage.objects.order_by('id')], [('', []), ('', [])])
+        m = ChatMessage.objects.get(role='assistant')
+        self.assertEqual((m.input_tokens, m.output_tokens, m.latency_ms), (150, 40, 5))
+
     @override_settings(LLM_DAILY_LIMIT=1)
     def test_daily_limit_429(self):
         self.assertEqual(self.post().status_code, 200)

@@ -79,10 +79,6 @@ def messages(request):
     v = s.validated_data
     user = request.user
     session = None
-    if 'session_id' in v:
-        session = ChatSession.objects.filter(pk=v['session_id'], user=user, deleted_at=None).first()
-        if session is None:  # 남의 대화도 404 (존재를 숨긴다)
-            return error(404, 'NOT_FOUND', '없는 대화입니다.')
     item = None
     if 'item_id' in v:
         item = Item.objects.filter(pk=v['item_id']).first()
@@ -97,6 +93,13 @@ def messages(request):
     with transaction.atomic():
         # 같은 회원의 동시 요청이 한도를 함께 넘지 않게 회원 행을 잠근다
         get_user_model().objects.select_for_update().filter(pk=user.pk).first()
+        if 'session_id' in v:
+            # 질문을 저장할 때까지 대화 행도 잠근다 → 그사이 다른 탭에서 지운 대화에 질문 글이 남지 않는다.
+            # 잠그는 순서는 항상 회원 → 대화 (삭제·답변 저장은 대화만 잠가 교착이 없다)
+            session = ChatSession.objects.select_for_update().filter(
+                pk=v['session_id'], user=user, deleted_at=None).first()
+            if session is None:  # 남의 대화도 404 (존재를 숨긴다)
+                return error(404, 'NOT_FOUND', '없는 대화입니다.')
         if over_limit(user):
             wait = seconds_to_midnight()
             res = error(429, 'CHAT_DAILY_LIMIT',
@@ -197,10 +200,9 @@ def message_data(m):
 def session_detail(request, session_id):
     """대화 내용 보기·삭제 (REQ-CHT-008). 남의 대화와 지운 대화는 404."""
     s = ChatSession.objects.filter(pk=session_id, user=request.user, deleted_at=None).first()
-    if s is None:
+    if s is None or (request.method == 'DELETE' and not s.erase()):   # erase False = 동시에 온 다른 삭제가 먼저 지웠다
         return error(404, 'NOT_FOUND', '없는 대화입니다.')
     if request.method == 'DELETE':
-        s.erase()
         return Response(status=204)
     msgs = [message_data(m) for m in s.messages.order_by('created_at', 'id')]
     return ok({'id': s.id, 'title': s.title, 'created_at': _kst_iso(s.created_at), 'messages': msgs})
