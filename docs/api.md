@@ -354,10 +354,12 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
     "transport_cost_per_km": 1500,
     "storage_cost_per_week": 3000,
     "loss_rate": 0.0,
-    "chat_remaining_today": 20
+    "chat_remaining_today": 20,
+    "is_staff": false
   }
 }
 ```
+- `is_staff`: 관리자인지 (2026-12-22 추가). 화면이 관리자 메뉴를 보일지 정할 때만 쓰고, 권한은 각 API가 확인한다. 가입 응답에는 없다.
 - 앱 시작 시 호출해서 `200`이면 로그인 상태, `401`이면 비로그인으로 판단한다.
 - `interest_markets`: 관심 시장. 시장 선택 상자의 ★나 내 정보(SCR-015)의 관심 시장 고르기로 넣고 빼며 목록 맨 위에 보여 준다 (`docs/screens.md` 1절). 가입 응답(`POST /api/auth/signup`)에는 없다.
 - `chat_remaining_today`: 오늘(한국 시간) 남은 채팅 질문 수 = 하루 한도(20) − 오늘 보낸 질문 수 (REQ-NFR-008). 관리자(Django `is_staff`, 테스트·시연용)는 한도가 없어 `null`이고, 채팅 SSE의 `remaining_today`·증상 진단의 `meta.remaining_today`도 `null`이다.
@@ -1388,6 +1390,40 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 **204**. **오류**: `401`, `403`, `404`
 
 - 신고·금칙어·좋아요·사진 첨부는 하지 않는다 (2026-12-21 범위 결정. 운영은 관리자 삭제로 한다).
+
+---
+
+### 2.13 운영 (관리자 전용)
+
+#### `GET /api/ops/collect-status` — 수집 상태
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 관리자(`is_staff`) | SCR-023 | REQ-OPS-001 |
+
+**200**
+```json
+{
+  "data": {
+    "sources": [
+      { "source": "at_settle", "label": "aT 정산", "status": "fail", "target_date": "2026-12-21",
+        "started_at": "2026-12-22T07:00:03+09:00", "finished_at": "2026-12-22T07:01:10+09:00",
+        "row_count": 0, "last_success_at": "2026-12-21T07:04:00+09:00", "calls_today": 320 }
+    ],
+    "usage": [{ "label": "aT 정산", "used": 320, "limit": 10000 }],
+    "failures": [
+      { "id": 901, "source": "at_settle", "label": "aT 정산", "status": "fail", "target_date": "2026-12-21",
+        "started_at": "2026-12-22T07:00:03+09:00", "finished_at": "2026-12-22T07:01:10+09:00",
+        "row_count": 0, "error_msg": "HttpError: 접속 실패 ..." }
+    ]
+  },
+  "meta": { "as_of": "2026-12-22T14:00:00+09:00", "failure_days": 7, "failure_total": 1 }
+}
+```
+- **마지막·최근의 기준:** 시작이 아니라 **끝난 시각**(`finished_at`, 비어 있으면 `started_at`)이다. 같은 시각이면 `id`가 큰 쪽이 나중이다. 수집기는 끝난 뒤 기록을 한 줄 남기므로, 먼저 시작해 늦게 끝난 실행이 마지막 실행이다. `sources`(`last_success_at` 포함)·`failures`에 똑같이 적용한다
+- `sources`: `collect_log`의 출처마다 마지막 실행 하나. 마지막 실행이 성공이 아닌 출처가 먼저, 그 안에서는 최근 순. `status`: `success` · `partial`(일부 실패) · `fail`. 한 번도 성공하지 않았으면 `last_success_at`은 `null`
+- `usage`: 하루 한도가 확인된 API만(REQ-NFR-009). 오늘은 한국 날짜다. aT 정산은 주산지 계산(`producing_area`)이 쓴 호출도 더한다
+- `failures`: 최근 7일에 끝난 `fail`·`partial` 최신 20건, 전체 수는 `meta.failure_total`. `error_msg`는 비밀 값(API 키·토큰·비밀번호·인증 헤더. `키=값`, JSON(배열·객체 값 포함), URL 인코딩 형태)을 `***`로 가린 뒤 500자까지. 값의 끝이 분명하지 않으면 그 줄의 나머지까지 가린다
+**오류**: `401 NOT_AUTHENTICATED`, `403 FORBIDDEN`(관리자가 아님)
 
 ---
 

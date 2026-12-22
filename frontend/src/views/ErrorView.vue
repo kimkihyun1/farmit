@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 // SCR-017 오류·안내 화면. kind는 라우터가 넣는다 (router/index.js).
 // - not-found: 없는 주소 (모든 라우트에 안 맞으면)
 // - login-required: 비로그인으로 회원 전용 화면에 들어옴 (guards.js가 ?next=원래주소 와 함께 보낸다)
+// - staff-only: 일반 회원이 관리자 화면에 들어옴 (guards.js)
 // - server-error: 화면이 첫 데이터를 못 받았을 때 화면에서 보낸다
 // - chat-limit: 채팅·증상 진단이 429 CHAT_DAILY_LIMIT을 받았을 때 화면에서 보낸다 (REQ-NFR-008)
 const props = defineProps({
@@ -21,6 +22,10 @@ const MESSAGES = {
   'login-required': {
     title: '로그인이 필요합니다',
     body: '이 화면은 회원만 볼 수 있습니다. 로그인하면 보려던 화면으로 바로 이동합니다.',
+  },
+  'staff-only': {
+    title: '관리자만 볼 수 있습니다',
+    body: '이 화면은 운영을 맡은 관리자 계정으로만 들어갈 수 있습니다.',
   },
   'server-error': {
     title: '일시적인 오류가 발생했습니다',

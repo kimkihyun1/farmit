@@ -74,6 +74,7 @@ async function logout() {
 
     <div v-if="!collapsed" class="foot">
       <template v-if="auth.isLoggedIn">
+        <RouterLink v-if="auth.user.is_staff" :to="{ name: 'ops' }" class="link" :class="{ active: route.name === 'ops' }">운영 현황</RouterLink>
         <RouterLink :to="{ name: 'mypage' }" class="link" :class="{ active: route.name === 'mypage' }">내 정보</RouterLink>
         <button type="button" class="link" @click="logout">로그아웃</button>
       </template>

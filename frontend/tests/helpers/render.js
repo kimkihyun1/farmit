@@ -5,6 +5,11 @@ class Node {
   constructor(tag, text = '') {
     Object.assign(this, { tag, text, props: {}, children: [], parent: null })
   }
+  // v-model이 붙은 입력칸도 그려지게만 한다 (입력 이벤트는 흉내 내지 않는다)
+  addEventListener() {}
+  get options() {
+    return this.children.filter((c) => c.tag === 'option')
+  }
   get textContent() {
     return this.text + this.children.map((c) => c.textContent).join('')
   }

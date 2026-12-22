@@ -26,12 +26,17 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function fetchMe() {
+    // 기다리는 동안 로그아웃하거나 다른 계정으로 로그인했으면 늦게 온 답으로 덮어쓰지 않는다
+    const before = user.value
+    const update = (data) => {
+      if (user.value === before) user.value = data
+    }
     try {
       const res = await http.get('/users/me', { skipAuthRedirect: true })
-      user.value = res.data.data
+      update(res.data.data)
     } catch (e) {
       if (e.response?.status !== 401) throw e
-      user.value = null
+      update(null)
     }
   }
 

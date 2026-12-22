@@ -107,6 +107,12 @@ const router = createRouter({
       meta: { title: '내 정보', requiresAuth: true },
     },
     {
+      path: '/ops', // SCR-023 (관리자 전용. /admin은 Django 관리 화면이 쓴다)
+      name: 'ops',
+      component: () => import('../views/OpsView.vue'),
+      meta: { title: '운영 현황', requiresAuth: true, requiresStaff: true },
+    },
+    {
       // SCR-016 한 화면의 세 탭: terms(이용약관) · privacy(개인정보처리방침) · sources(데이터 출처)
       path: '/policies/:tab(terms|privacy|sources)',
       name: 'policies',
@@ -146,7 +152,7 @@ const router = createRouter({
     },
     {
       // SCR-017 오류·안내. 화면에서 보낼 때: router.push({ name: 'error', params: { kind: 'chat-limit' } })
-      path: '/error/:kind(login-required|server-error|chat-limit)',
+      path: '/error/:kind(login-required|server-error|chat-limit|staff-only)',
       name: 'error',
       component: ErrorView,
       props: true,
