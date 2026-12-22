@@ -1024,7 +1024,11 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 **오류**: `400 INVALID_PARAMETER`(page·size 범위), `401`
 
 #### `GET /api/chat/sessions/{id}` — 대화 내용
-**200** `data` = `{id, title, created_at, messages: [{id, role("user"·"assistant"), content, intent, intent_label, sources, created_at}]}` (오래된 순). **오류**: `401`, `404`(없는·남의 대화)
+**200** `data` = `{id, title, created_at, messages: [{id, role("user"·"assistant"), content, intent, intent_label, sources, created_at}]}` (오래된 순). **오류**: `401`, `404`(없는·남의·지운 대화)
+
+#### `DELETE /api/chat/sessions/{id}` — 대화 삭제
+**204** (본문 없음). 되돌릴 수 없다. 제목·질문·답변·출처는 바로 비우고, 목록·내용·이어 묻기에서 없는 대화(`404`)가 된다.
+행은 글 없이 남겨 오늘 질문 수(REQ-NFR-008)와 토큰 기록을 유지한다. 그래서 지워도 남은 질문 수는 늘지 않는다. **오류**: `401`, `403 CSRF_FAILED`, `404`(없는·남의·이미 지운 대화)
 
 ---
 
@@ -1397,6 +1401,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | POST | `/api/chat/messages` | 회원 | **(2.7에 상세)** 질문 보내기 → 스트리밍 응답(SSE: 진행 상태 → 답변 → 출처) | SCR-011 | REQ-CHT-001~007 | 4 |
 | GET | `/api/chat/sessions` | 회원 | **(2.7에 상세)** 이전 대화 목록 | SCR-011 | REQ-CHT-008 | 4 |
 | GET | `/api/chat/sessions/{id}` | 회원 | **(2.7에 상세)** 대화 내용 | SCR-011 | REQ-CHT-008 | 4 |
+| DELETE | `/api/chat/sessions/{id}` | 회원 | **(2.7에 상세)** 대화 삭제 | SCR-011 | REQ-CHT-008 | 4 |
 | GET | `/api/farming/monthly` | 전체 | **(2.8에 상세)** 이번 달 할 일 (item_id, month) | SCR-003, 012 | REQ-RAG-002 | 4 |
 | GET | `/api/farming/calendar` | 전체 | **(2.8에 상세)** 연간 작업 일정 | SCR-012 | REQ-RAG-003 | 4 |
 | GET | `/api/farming/summary` | 전체 | **(2.8에 상세)** 품목 요약 | SCR-012 | REQ-RAG-006 | 4 |

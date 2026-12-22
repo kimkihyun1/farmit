@@ -19,6 +19,11 @@ export async function fetchChatSession(id) {
   return res.data.data
 }
 
+/** 대화 삭제 (DELETE /api/chat/sessions/{id}). 되돌릴 수 없다. 오늘 질문 수는 돌아오지 않는다 */
+export async function deleteChatSession(id) {
+  await http.delete(`/chat/sessions/${id}`)
+}
+
 /** 문자열 조각을 받아 완성된 SSE 이벤트를 꺼내는 파서. 이벤트는 빈 줄로 끝난다 (SSE 명세). */
 export function createSseParser() {
   let buffer = ''

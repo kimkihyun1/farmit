@@ -16,6 +16,7 @@ from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from api.responses import error, ok
 from chat import prompts as P
@@ -79,7 +80,7 @@ def messages(request):
     user = request.user
     session = None
     if 'session_id' in v:
-        session = ChatSession.objects.filter(pk=v['session_id'], user=user).first()
+        session = ChatSession.objects.filter(pk=v['session_id'], user=user, deleted_at=None).first()
         if session is None:  # 남의 대화도 404 (존재를 숨긴다)
             return error(404, 'NOT_FOUND', '없는 대화입니다.')
     item = None
@@ -126,8 +127,8 @@ def messages(request):
                     yield _sse(name, data)
                     continue
                 usage = data['usage']
-                msg = ChatMessage.objects.create(
-                    session=session, role='assistant', content=data['answer'], intent=data['intent'],
+                msg = session.add_answer(
+                    content=data['answer'], intent=data['intent'],
                     sources=data['sources'], input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
                     latency_ms=int((time.monotonic() - started) * 1000))
                 yield _sse('sources', {'sources': data['sources']})
@@ -177,7 +178,7 @@ def sessions(request):
     if params is None:
         return error(400, 'INVALID_PARAMETER', 'page는 1 이상, size는 1~100입니다.')
     page, size = params
-    qs = ChatSession.objects.filter(user=request.user).order_by('-created_at', '-id')
+    qs = ChatSession.objects.filter(user=request.user, deleted_at=None).order_by('-created_at', '-id')
     total = qs.count()
     rows = [{'id': s.id, 'title': s.title, 'created_at': _kst_iso(s.created_at)}
             for s in qs[(page - 1) * size: page * size]]
@@ -190,13 +191,16 @@ def message_data(m):
             'sources': m.sources, 'created_at': _kst_iso(m.created_at)}
 
 
-@api_view(['GET'])
+@api_view(['GET', 'DELETE'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def session_detail(request, session_id):
-    """대화 내용 (REQ-CHT-008). 남의 대화는 404."""
-    s = ChatSession.objects.filter(pk=session_id, user=request.user).first()
+    """대화 내용 보기·삭제 (REQ-CHT-008). 남의 대화와 지운 대화는 404."""
+    s = ChatSession.objects.filter(pk=session_id, user=request.user, deleted_at=None).first()
     if s is None:
         return error(404, 'NOT_FOUND', '없는 대화입니다.')
+    if request.method == 'DELETE':
+        s.erase()
+        return Response(status=204)
     msgs = [message_data(m) for m in s.messages.order_by('created_at', 'id')]
     return ok({'id': s.id, 'title': s.title, 'created_at': _kst_iso(s.created_at), 'messages': msgs})

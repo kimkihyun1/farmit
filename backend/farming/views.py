@@ -266,8 +266,8 @@ def diagnose_view(request):
         return ok({'item': _item_data(item), 'symptom': symptom, **result},
                   {'remaining_today': remaining_today(user)})
     names = ', '.join(c['name'] for c in result['candidates']) or '후보 없음'
-    ChatMessage.objects.create(
-        session=session, role='assistant', content=f'[증상 진단 후보] {names}', intent='병해충',
+    session.add_answer(
+        content=f'[증상 진단 후보] {names}', intent='병해충',
         sources=result['sources'], input_tokens=sum(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens for r in usage),
         output_tokens=sum(r.output_tokens for r in usage), latency_ms=sum(r.latency_ms for r in usage))
     remaining = remaining_today(user)

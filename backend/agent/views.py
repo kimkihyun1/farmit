@@ -326,8 +326,8 @@ def todo_explain(request, todo_id):
     if not usage:           # 자료가 없어 LLM을 부르지 않았다: 한도를 쓰지 않는다
         session.delete()
         return ok({**result, 'cached': False}, {'remaining_today': remaining_today(user)})
-    ChatMessage.objects.create(
-        session=session, role='assistant', content=result['explanation'] or result['message'], intent='재배',
+    session.add_answer(
+        content=result['explanation'] or result['message'], intent='재배',
         sources=result['sources'], input_tokens=sum(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens for r in usage),
         output_tokens=sum(r.output_tokens for r in usage), latency_ms=sum(r.latency_ms for r in usage))
     if result['explanation']:

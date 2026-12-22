@@ -97,6 +97,16 @@ export function loadChatPhoto(sessionId, userIndex) {
   return readPhotoStore().find(([k]) => k === `${sessionId}:${userIndex}`)?.[1] ?? ''
 }
 
+/** 대화를 지우면 이 브라우저에 둔 그 대화의 사진도 지운다 */
+export function removeChatPhotos(sessionId) {
+  const list = readPhotoStore().filter(([k]) => !k.startsWith(`${sessionId}:`))
+  try {
+    globalThis.localStorage?.setItem(PHOTO_STORE_KEY, JSON.stringify(list))
+  } catch {
+    // 저장소를 못 쓰는 브라우저: 넣은 것도 없다
+  }
+}
+
 export function clearChatPhotos() {
   try {
     globalThis.localStorage?.removeItem(PHOTO_STORE_KEY)

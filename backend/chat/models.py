@@ -1,16 +1,37 @@
 """채팅 대화 기록 (Y13, REQ-CHT-008, REQ-NFR-002·008). 회원 탈퇴 시 CASCADE로 함께 지운다."""
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
+from django.utils import timezone
 
 
 class ChatSession(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='chat_sessions')
     title = models.CharField(max_length=100)          # 첫 질문 앞부분
     created_at = models.DateTimeField(auto_now_add=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)   # 회원이 지운 시각. NULL = 지우지 않음
 
     class Meta:
         db_table = 'chat_session'
         indexes = [models.Index(fields=['user', 'created_at'], name='idx_chat_session_user')]
+
+    def erase(self):
+        """회원이 대화를 지운다: 글(제목·질문·답변·출처)은 비우고 행은 남긴다.
+
+        행까지 지우면 오늘 질문 수(REQ-NFR-008)가 줄어 하루 한도가 되살아나고, LLM 비용 집계용 토큰 기록도 사라진다.
+        """
+        with transaction.atomic():
+            ChatSession.objects.select_for_update().get(pk=self.pk)   # add_answer와 겹치지 않게
+            self.title = ''
+            self.deleted_at = timezone.now()
+            self.save(update_fields=['title', 'deleted_at'])
+            self.messages.update(content='', sources=[])
+
+    def add_answer(self, content, sources, **fields):
+        """답변을 저장한다. 답변을 만드는 사이 회원이 대화를 지웠으면 글 없이 토큰만 남긴다."""
+        with transaction.atomic():
+            if ChatSession.objects.select_for_update().get(pk=self.pk).deleted_at:
+                content, sources = '', []
+            return ChatMessage.objects.create(session=self, role='assistant', content=content, sources=sources, **fields)
 
 
 class ChatMessage(models.Model):
