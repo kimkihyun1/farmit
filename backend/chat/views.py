@@ -9,18 +9,18 @@ import time
 from decimal import Decimal
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import StreamingHttpResponse
 from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from api.responses import error, ok
 from chat import prompts as P
 from chat import service
-from chat.limits import over_limit, remaining_today, seconds_to_midnight
+from chat.limits import lock_member, over_limit, remaining_today, seconds_to_midnight
 from chat.models import ChatMessage, ChatSession
 from codes.models import Item, Market
 from prices.forecast_views import compute_recommendation
@@ -78,10 +78,6 @@ def messages(request):
     v = s.validated_data
     user = request.user
     session = None
-    if 'session_id' in v:
-        session = ChatSession.objects.filter(pk=v['session_id'], user=user).first()
-        if session is None:  # 남의 대화도 404 (존재를 숨긴다)
-            return error(404, 'NOT_FOUND', '없는 대화입니다.')
     item = None
     if 'item_id' in v:
         item = Item.objects.filter(pk=v['item_id']).first()
@@ -94,8 +90,14 @@ def messages(request):
             return error(404, 'NOT_FOUND', '없는 시장입니다.')
 
     with transaction.atomic():
-        # 같은 회원의 동시 요청이 한도를 함께 넘지 않게 회원 행을 잠근다
-        get_user_model().objects.select_for_update().filter(pk=user.pk).first()
+        lock_member(user)
+        if 'session_id' in v:
+            # 질문을 저장할 때까지 대화 행도 잠근다 → 그사이 다른 탭에서 지운 대화에 질문 글이 남지 않는다.
+            # 잠그는 순서는 항상 회원 → 대화 (회원 탈퇴도 같다. 삭제·답변 저장은 대화만 잠가 교착이 없다)
+            session = ChatSession.objects.select_for_update().filter(
+                pk=v['session_id'], user=user, deleted_at=None).first()
+            if session is None:  # 남의 대화도 404 (존재를 숨긴다)
+                return error(404, 'NOT_FOUND', '없는 대화입니다.')
         if over_limit(user):
             wait = seconds_to_midnight()
             res = error(429, 'CHAT_DAILY_LIMIT',
@@ -126,10 +128,13 @@ def messages(request):
                     yield _sse(name, data)
                     continue
                 usage = data['usage']
-                msg = ChatMessage.objects.create(
-                    session=session, role='assistant', content=data['answer'], intent=data['intent'],
+                msg = session.add_answer(
+                    content=data['answer'], intent=data['intent'],
                     sources=data['sources'], input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
                     latency_ms=int((time.monotonic() - started) * 1000))
+                if msg is None:   # 답변을 만드는 사이 탈퇴했다
+                    yield _sse('error', {'code': 'NOT_FOUND', 'message': '없는 대화입니다.'})
+                    return
                 yield _sse('sources', {'sources': data['sources']})
                 done = {'message_id': msg.id, 'session_id': session.id, 'intent': data['intent'],
                         'intent_label': P.INTENT_LABELS[data['intent']], 'answer': data['answer'],
@@ -177,7 +182,7 @@ def sessions(request):
     if params is None:
         return error(400, 'INVALID_PARAMETER', 'page는 1 이상, size는 1~100입니다.')
     page, size = params
-    qs = ChatSession.objects.filter(user=request.user).order_by('-created_at', '-id')
+    qs = ChatSession.objects.filter(user=request.user, deleted_at=None).order_by('-created_at', '-id')
     total = qs.count()
     rows = [{'id': s.id, 'title': s.title, 'created_at': _kst_iso(s.created_at)}
             for s in qs[(page - 1) * size: page * size]]
@@ -190,13 +195,15 @@ def message_data(m):
             'sources': m.sources, 'created_at': _kst_iso(m.created_at)}
 
 
-@api_view(['GET'])
+@api_view(['GET', 'DELETE'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def session_detail(request, session_id):
-    """대화 내용 (REQ-CHT-008). 남의 대화는 404."""
-    s = ChatSession.objects.filter(pk=session_id, user=request.user).first()
-    if s is None:
+    """대화 내용 보기·삭제 (REQ-CHT-008). 남의 대화와 지운 대화는 404."""
+    s = ChatSession.objects.filter(pk=session_id, user=request.user, deleted_at=None).first()
+    if s is None or (request.method == 'DELETE' and not s.erase()):   # erase False = 동시에 온 다른 삭제가 먼저 지웠다
         return error(404, 'NOT_FOUND', '없는 대화입니다.')
+    if request.method == 'DELETE':
+        return Response(status=204)
     msgs = [message_data(m) for m in s.messages.order_by('created_at', 'id')]
     return ok({'id': s.id, 'title': s.title, 'created_at': _kst_iso(s.created_at), 'messages': msgs})

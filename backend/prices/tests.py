@@ -178,7 +178,9 @@ class MarketItemApiTest(PriceApiBase):
         self.assertEqual(res.status_code, 200)
         # 수집 대상 3곳 + 참고 시장(가락). api.md 2.2: "4개 + 가락"
         self.assertEqual([m['market_id'] for m in res.json()['data']], ['110001', '250001', '250003', '340101'])
-        self.assertEqual(set(res.json()['data'][0]), {'market_id', 'name', 'sido', 'is_reference'})
+        self.assertEqual(set(res.json()['data'][0]), {'market_id', 'name', 'sido', 'is_reference', 'lat', 'lng'})
+        # 좌표는 지도에 바로 쓰도록 문자열이 아니라 숫자다
+        self.assertIsInstance(res.json()['data'][0]['lat'], float)
 
     def test_markets_search_by_partial_name(self):
         res = self.client.get('/api/markets', {'q': '천'})

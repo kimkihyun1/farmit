@@ -1,4 +1,5 @@
-from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth.backends import AllowAllUsersModelBackend
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse
@@ -9,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import SimpleRateThrottle
 
 from api.responses import error, ok
+from chat.models import ChatSession
 
 from .authentication import CsrfOnlyAuthentication
 from .email_verify import check_code, consume_verified, is_verified, send_code
@@ -27,6 +29,11 @@ RECOVERY_WINDOW_SECONDS = 3600
 # 로그인 연속 실패 5회 → 10분 잠금 (docs/api.md 2.1). 실패 횟수는 Django 캐시에 둔다.
 MAX_LOGIN_FAILS = 5
 LOCK_SECONDS = 600
+
+# 아이디·비밀번호만 확인하고 정지된 회원도 돌려준다. authenticate()는 정지된 회원을 비밀번호가 틀린 것과 똑같이 None으로
+# 답해서, 구분하려면 비밀번호를 한 번 더 확인해야 하고 그만큼 느려져 정지된 아이디가 드러난다.
+# 비밀번호 확인에만 쓴다. settings에 등록하면 정지된 회원의 세션이 막히지 않는다.
+check_credentials = AllowAllUsersModelBackend().authenticate
 
 
 @api_view(['GET'])
@@ -92,11 +99,13 @@ def login_view(request):
         res['Retry-After'] = str(LOCK_SECONDS)  # docs/api.md 1.5절: 헤더도 같이 보낸다
         return res
 
-    user = authenticate(request, username=username, password=password)
+    user = check_credentials(request, username=username, password=password)
     if user is None:
         # 없는 아이디도 똑같이 센다 (가입된 아이디를 알아내지 못하게)
         cache.set(fail_key, cache.get(fail_key, 0) + 1, LOCK_SECONDS)
         return error(401, 'INVALID_CREDENTIALS', '아이디 또는 비밀번호가 맞지 않습니다.')
+    if not user.is_active:  # 비밀번호가 맞을 때만 정지됐다고 알린다 (REQ-OPS-004)
+        return error(403, 'ACCOUNT_SUSPENDED', '이용이 정지된 계정입니다.')
     cache.delete(fail_key)
     login(request, user)
     return ok(me_data(user))
@@ -146,6 +155,10 @@ def delete_me(request):
         return error(401, 'INVALID_CREDENTIALS', '비밀번호가 맞지 않습니다.')
     # 프로필·관심 품목·알림은 CASCADE로 함께 삭제된다 (DB가 아니라 Django ORM이 처리하므로 ORM으로 지운다)
     with transaction.atomic():
+        # 채팅 요청과 같은 순서(회원 → 대화)로 먼저 잠근다. 잠그지 않으면 ORM이 메시지 → 대화 → 회원 순으로 지워서
+        # 질문·답변 저장이나 대화 삭제와 겹칠 때 교착이 나거나, 그사이 생긴 행 때문에 탈퇴가 실패한다
+        User.objects.select_for_update().filter(pk=user.pk).first()
+        list(ChatSession.objects.select_for_update().filter(user=user).order_by('pk').values_list('pk', flat=True))
         logout(request)
         user.delete()
     return HttpResponse(status=204)

@@ -110,12 +110,14 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | `400` | `INVALID_PARAMETER` | 쿼리 값이 허용 범위 밖 | `unit=year`, `size=500` | 개발 중 버그로 보고 수정 |
 | `401` | `NOT_AUTHENTICATED` | 로그인 안 됨 또는 세션 만료 | 회원 API를 비로그인으로 호출 | 로그인 화면으로 이동 |
 | `401` | `INVALID_CREDENTIALS` | 아이디·비밀번호 불일치 | 로그인 실패 | "아이디 또는 비밀번호가 맞지 않습니다" (어느 쪽이 틀렸는지 알려 주지 않음) |
-| `403` | `CSRF_FAILED` | CSRF 토큰 없음·불일치 | 헤더 누락 | `/api/auth/csrf` 다시 호출 후 재시도 |
+| `403` | `CSRF_FAILED` | CSRF 토큰 없음·불일치 | 헤더 누락 | `/api/auth/csrf` 다시 호출 후 한 번 재시도. 그 사이 로그아웃·재로그인했으면 재시도하지 않는다 |
 | `403` | `FORBIDDEN` | 로그인은 했지만 권한 없음 | 남의 판매 기록 수정 | 안내 문구 |
+| `403` | `ACCOUNT_SUSPENDED` | 이용이 정지된 회원 (비밀번호가 맞을 때만) | 정지된 회원의 로그인 | 안내 문구 |
 | `404` | `NOT_FOUND` | 대상이 없음 | 없는 시장 코드, 지워진 판매 기록 | 안내 문구 또는 오류 화면(SCR-017) |
 | `405` | `METHOD_NOT_ALLOWED` | 그 주소에서 허용하지 않는 HTTP 메서드 | 로그인 주소를 GET으로 호출 | 개발 중 버그로 보고 수정 |
 | `409` | `DUPLICATE_USERNAME` | 이미 있는 아이디 | 회원가입 | 아이디 칸에 표시 |
 | `409` | `CONFLICT` | 이미 처리된 상태와 충돌 | 같은 기록 두 번 저장 | 목록 새로고침 |
+| `409` | `ADMIN_MEMBER` | 관리자·슈퍼유저 계정은 정지·해제할 수 없음 | 관리자를 정지 | 안내 문구 |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | 본문이 JSON이 아님 | `Content-Type`이 `text/plain` | 개발 중 버그로 보고 수정 |
 | `429` | `TOO_MANY_LOGIN_ATTEMPTS` | 로그인 5회 연속 실패 → 10분 잠금 | 로그인 | `retry_after_seconds`만큼 기다리라고 안내 |
 | `429` | `CHAT_DAILY_LIMIT` | 오늘 채팅 질문 20회 초과 (REQ-NFR-008) | 채팅·증상 진단 | "내일 다시 이용" 안내 (SCR-017) |
@@ -244,6 +246,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 
 **오류**
 - `401 INVALID_CREDENTIALS`
+- `403 ACCOUNT_SUSPENDED` — 이용이 정지된 회원(REQ-OPS-004). 비밀번호가 맞을 때만 이 오류고, 틀리면 `401`이다
 - `429 TOO_MANY_LOGIN_ATTEMPTS` — 같은 아이디로 5회 연속 실패 시 10분
 ```json
 {
@@ -354,10 +357,12 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
     "transport_cost_per_km": 1500,
     "storage_cost_per_week": 3000,
     "loss_rate": 0.0,
-    "chat_remaining_today": 20
+    "chat_remaining_today": 20,
+    "is_staff": false
   }
 }
 ```
+- `is_staff`: 관리자인지 (2026-12-22 추가). 화면이 관리자 메뉴를 보일지 정할 때만 쓰고, 권한은 각 API가 확인한다. 가입 응답에는 없다.
 - 앱 시작 시 호출해서 `200`이면 로그인 상태, `401`이면 비로그인으로 판단한다.
 - `interest_markets`: 관심 시장. 시장 선택 상자의 ★나 내 정보(SCR-015)의 관심 시장 고르기로 넣고 빼며 목록 맨 위에 보여 준다 (`docs/screens.md` 1절). 가입 응답(`POST /api/auth/signup`)에는 없다.
 - `chat_remaining_today`: 오늘(한국 시간) 남은 채팅 질문 수 = 하루 한도(20) − 오늘 보낸 질문 수 (REQ-NFR-008). 관리자(Django `is_staff`, 테스트·시연용)는 한도가 없어 `null`이고, 채팅 SSE의 `remaining_today`·증상 진단의 `meta.remaining_today`도 `null`이다.
@@ -404,7 +409,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 { "password": "apple2026!" }
 ```
 
-**204** — 계정과 개인 데이터(프로필, 관심 품목, 관심 시장, 판매 기록, 알림, 채팅)를 모두 삭제하고 세션 종료
+**204** — 계정과 개인 데이터(프로필, 관심 품목, 관심 시장, 판매 기록, 알림, 채팅)를 모두 삭제하고 세션 종료. 채팅 요청과 겹치면 먼저 시작한 쪽이 끝난 뒤 처리한다 (잠그는 순서는 회원 → 대화). 뒤에 온 질문은 `401`, 답변을 만드는 중이던 스트림은 `error`(`NOT_FOUND`)로 끝나고 아무것도 저장하지 않는다
 
 **오류**: `401 INVALID_CREDENTIALS`(비밀번호 불일치)
 
@@ -426,14 +431,15 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 ```json
 {
   "data": [
-    { "market_id": "250001", "name": "대전오정", "sido": "대전광역시", "is_reference": false },
-    { "market_id": "250003", "name": "대전노은", "sido": "대전광역시", "is_reference": false },
-    { "market_id": "340101", "name": "천안", "sido": "충청남도", "is_reference": false },
-    { "market_id": "330101", "name": "청주", "sido": "충청북도", "is_reference": false },
-    { "market_id": "110001", "name": "서울가락", "sido": "서울특별시", "is_reference": true }
+    { "market_id": "250001", "name": "대전오정", "sido": "대전광역시", "is_reference": false, "lat": 36.35876, "lng": 127.4066 },
+    { "market_id": "250003", "name": "대전노은", "sido": "대전광역시", "is_reference": false, "lat": 36.36496, "lng": 127.32066 },
+    { "market_id": "340101", "name": "천안", "sido": "충청남도", "is_reference": false, "lat": 36.8607, "lng": 127.14961 },
+    { "market_id": "330101", "name": "청주", "sido": "충청북도", "is_reference": false, "lat": 36.64857, "lng": 127.46472 },
+    { "market_id": "110001", "name": "서울가락", "sido": "서울특별시", "is_reference": true, "lat": 37.49327, "lng": 127.1112 }
   ]
 }
 ```
+- `lat`·`lng`: 시장 위도·경도(숫자). 홈의 도매시장 가격 지도가 쓴다 (2026-12-22 추가).
 
 ---
 
@@ -520,7 +526,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 #### `GET /api/prices/compare` — 시장 간 비교
 | 인증 | 화면 | REQ |
 |---|---|---|
-| 전체 | SCR-004 | REQ-PRC-003 |
+| 전체 | SCR-003, SCR-004 | REQ-PRC-003 |
 
 | 쿼리 | 필수 | 기본값 | 설명 |
 |---|---|---|---|
@@ -590,12 +596,24 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 - Flink가 채우는 `realtime_price`에서 읽는다 (K27). `trade_date`는 **정산일자**라 전날 오후 경매분도 포함한다 (`settle_price`와 같은 기준).
 - `live`/`closed` 경계는 17시: 대부분 11시쯤 끝나지만 안동·광주각화·진주 등은 13시 넘어서도 낙찰이 있어 수집기가 17시까지 돈다 (00~12시 3분마다, 12~17시 30분마다. 2026-11-19 12시 → 17시: 12시 이후 낙찰이 당일 가격에서 빠져서).
 - `live`는 "17시 전"이라는 뜻일 뿐, 그 시장의 경매가 진행 중인지는 알려 주지 않는다 (aT API에 경매 종료 신호가 없다). 화면은 `last_auction_at`으로 나눠 보여 준다: 최근 1시간 안이면 경매 중, 아니면 마지막 낙찰 시각만 (전날 저녁 낙찰이면 "어제 22:10 낙찰"). 가격 화면 표는 경매 중인 시장을 위로 올린다.
-- `market_id`가 없으면 수집 대상 시장(`market.is_collect`)을 모두 돌려주고, 거래가 없는 시장도 `status: "no_trade"`, 가격 `null`, `volume_kg: 0`, `trade_count: 0`으로 넣는다. 가락도 수집 대상이라 넣는다. 홈 카드는 이 중 거래가 있는 시장을 거래량 순으로 4곳만 보여 준다. 크게 보여 주는 시장은 회원의 관심 시장 → 회원과 같은 시도의 시장 → 거래량 1위 순으로 고른다 (화면에서 고름).
+- `market_id`가 없으면 수집 대상 시장(`market.is_collect`)을 모두 돌려주고, 거래가 없는 시장도 `status: "no_trade"`, 가격 `null`, `volume_kg: 0`, `trade_count: 0`으로 넣는다. 가락도 수집 대상이라 넣는다. 홈은 모든 시장을 지도에 표시하고 거래가 있는 시장은 옆 목록에 비싼 순으로 보여 준다 (2026-12-22). 처음 고르는 시장은 회원의 관심 시장 → 회원과 같은 시도의 시장 → 거래량 1위 순으로 고른다 (화면에서 고름).
 - `prev_trade_date`·`prev_avg_price`: 그 시장의 직전 거래일과 그날 확정 가격(`settle_price`, 전 등급 `ALL`). 오늘보다 앞선 14일 안에서 가장 늦은 날이며, 없으면 둘 다 `null`. 화면이 "직전 거래일 대비 ▲120원 (+3.6%)"을 계산한다 (2026-11-27 추가). 오늘 값은 확정 전이라 등락은 참고용이다.
 - `meta.collected_at`: 오늘 정산일자로 끝난 마지막 수집 시각 (`collect_log`의 `at_auction`, 실패 제외).
 - 다음 날 정산이 들어오면 확정 가격은 `/api/prices/daily`에서 본다 (REQ-PRC-004). 이 API에는 "확정" 상태가 없다.
 
 **오류**: `400 VALIDATION_ERROR`(`item_id` 없음·숫자 아님), `404 NOT_FOUND`(없는 품목·시장), `503 DATA_NOT_READY`(오늘 정산일자로 끝난 수집이 아직 없음)
+
+#### `GET /api/map-config` — 지도 설정
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 전체 | SCR-003 | REQ-PRC-003, REQ-PRC-004 |
+
+**200**
+```json
+{ "data": { "naver_map_client_id": "abcd1234" } }
+```
+- 홈의 도매시장 가격 지도가 네이버 지도 스크립트를 부를 때 쓰는 공개 Client ID (`.env`의 `NAVER_MAP_CLIENT_ID`). 네이버 콘솔에 등록한 웹 서비스 URL에서만 동작한다. Client Secret은 쓰지도 내려 주지도 않는다 (2026-12-22 추가).
+- 설정하지 않았으면 `null`. 화면은 지도 자리에 안내를 보여 주고 시장 목록은 그대로 쓴다.
 
 ### 2.4 알림 (회원 전용) · 과거 사례
 
@@ -967,7 +985,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | `reset` (드물게) | `{}` | 지금까지 `delta`로 보낸 글을 버린다. 화면은 그린 글을 지우고 다음 `delta`부터 새로 그린다. 에이전트가 글을 쓰다가 도구를 한 번 더 부른 경우에 온다 (그 글은 최종 답변에 들어가지 않는다) |
 | `sources` | `{"sources": [{"n": 1, "title": "사과 탄저병 (병)", "source_label": "농촌진흥청 ...", "url": "", "source_type": "ncpms_pest"}]}` | 답변에 **인용된** 근거만 (REQ-CHT-003). 안내 문구는 `[]` |
 | `done` | 아래 | 최종 답변. 화면은 delta로 그린 글을 `answer`로 바꿔 쓴다 (면책 문구 포함) |
-| `error` | `{"code": "UPSTREAM_ERROR"\|"UPSTREAM_TIMEOUT"\|"SERVICE_UNAVAILABLE"\|"INTERNAL_ERROR", "message": "..."}` | 스트림 도중 실패 (LLM·검색 저장소·서버 오류). 질문은 이미 저장돼 한도에 들어간다 |
+| `error` | `{"code": "UPSTREAM_ERROR"\|"UPSTREAM_TIMEOUT"\|"SERVICE_UNAVAILABLE"\|"NOT_FOUND"\|"INTERNAL_ERROR", "message": "..."}` | 스트림 도중 실패 (LLM·검색 저장소·서버 오류, `NOT_FOUND`는 답변을 만드는 사이 탈퇴). 질문은 이미 저장돼 한도에 들어간다 |
 
 `done`의 data:
 ```json
@@ -1024,7 +1042,13 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 **오류**: `400 INVALID_PARAMETER`(page·size 범위), `401`
 
 #### `GET /api/chat/sessions/{id}` — 대화 내용
-**200** `data` = `{id, title, created_at, messages: [{id, role("user"·"assistant"), content, intent, intent_label, sources, created_at}]}` (오래된 순). **오류**: `401`, `404`(없는·남의 대화)
+**200** `data` = `{id, title, created_at, messages: [{id, role("user"·"assistant"), content, intent, intent_label, sources, created_at}]}` (오래된 순). **오류**: `401`, `404`(없는·남의·지운 대화)
+
+#### `DELETE /api/chat/sessions/{id}` — 대화 삭제
+**204** (본문 없음). 되돌릴 수 없다. 제목·질문·답변·출처는 바로 비우고, 목록·내용·이어 묻기에서 없는 대화(`404`)가 된다.
+행은 글 없이 남겨 오늘 질문 수(REQ-NFR-008)와 토큰 기록을 유지한다. 그래서 지워도 남은 질문 수는 늘지 않는다. 남는 값은 `role`·`intent`·토큰·`latency_ms`·시각이다.
+질문 보내기와 겹치면 먼저 대화 행을 잠근 쪽이 먼저 끝난다: 삭제가 먼저면 질문은 저장되지 않고 `404`(한도도 쓰지 않는다), 질문이 먼저면 그 질문까지 비운다. 답변을 만드는 중에 지우면 스트림은 끝까지 오지만 글은 저장하지 않는다. 동시에 두 번 지우면 하나만 `204`, 나머지는 `404`이다.
+서버 캐시는 지우지 않는다(각각 최대 24시간): 같은 질문 캐시(회원 여럿이 함께 쓴다. 답변·출처만 있고 회원·질문 원문은 없다)와 할 일 설명 캐시(2.11, 할 일마다 따로). **오류**: `401`, `403 CSRF_FAILED`, `404`(없는·남의·이미 지운 대화)
 
 ---
 
@@ -1372,6 +1396,70 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 
 ---
 
+### 2.13 운영 (관리자 전용)
+
+#### `GET /api/ops/collect-status` — 수집 상태
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 관리자(`is_staff`) | SCR-023 | REQ-OPS-001 |
+
+**200**
+```json
+{
+  "data": {
+    "sources": [
+      { "source": "at_settle", "label": "aT 정산", "status": "fail", "target_date": "2026-12-21",
+        "started_at": "2026-12-22T07:00:03+09:00", "finished_at": "2026-12-22T07:01:10+09:00",
+        "row_count": 0, "last_success_at": "2026-12-21T07:04:00+09:00", "calls_today": 320 }
+    ],
+    "usage": [{ "label": "aT 정산", "used": 320, "limit": 10000 }],
+    "failures": [
+      { "id": 901, "source": "at_settle", "label": "aT 정산", "status": "fail", "target_date": "2026-12-21",
+        "started_at": "2026-12-22T07:00:03+09:00", "finished_at": "2026-12-22T07:01:10+09:00",
+        "row_count": 0, "error_msg": "HttpError: 접속 실패 ..." }
+    ]
+  },
+  "meta": { "as_of": "2026-12-22T14:00:00+09:00", "failure_days": 7, "failure_total": 1 }
+}
+```
+- **마지막·최근의 기준:** 시작이 아니라 **끝난 시각**(`finished_at`, 비어 있으면 `started_at`)이다. 같은 시각이면 `id`가 큰 쪽이 나중이다. 수집기는 끝난 뒤 기록을 한 줄 남기므로, 먼저 시작해 늦게 끝난 실행이 마지막 실행이다. `sources`(`last_success_at` 포함)·`failures`에 똑같이 적용한다
+- `sources`: `collect_log`의 출처마다 마지막 실행 하나. 마지막 실행이 성공이 아닌 출처가 먼저, 그 안에서는 최근 순. `status`: `success` · `partial`(일부 실패) · `fail`. 한 번도 성공하지 않았으면 `last_success_at`은 `null`
+- `usage`: 하루 한도가 확인된 API만(REQ-NFR-009). 오늘은 한국 날짜다. aT 정산은 주산지 계산(`producing_area`)이 쓴 호출도 더한다
+- `failures`: 최근 7일에 끝난 `fail`·`partial` 최신 20건, 전체 수는 `meta.failure_total`. `error_msg`는 비밀 값(API 키·토큰·비밀번호·인증 헤더. `키=값`, JSON(배열·객체 값 포함), URL 인코딩 형태)을 `***`로 가린 뒤 500자까지. 값의 끝이 분명하지 않으면 그 줄의 나머지까지 가린다
+**오류**: `401 NOT_AUTHENTICATED`, `403 FORBIDDEN`(관리자가 아님)
+
+#### `GET /api/ops/members` — 회원 목록
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 관리자(`is_staff`) | SCR-024 | REQ-OPS-003 |
+
+쿼리: `q`(아이디 일부, 대소문자 구분 없음), `status`(`all` 기본 · `active` · `suspended`), `page`·`size`(1.3절). 최근 가입 순.
+
+**200**
+```json
+{
+  "data": [
+    { "id": 12, "username": "farmer01", "email": "fa***@example.com", "sido": "충남", "sigungu": "천안시",
+      "date_joined": "2026-12-01T09:00:00+09:00", "last_login": "2026-12-22T08:10:00+09:00",
+      "is_active": true, "is_admin": false }
+  ],
+  "meta": { "page": 1, "size": 20, "total": 1, "new_days": 7,
+            "summary": { "total": 41, "new": 5, "suspended": 1 } }
+}
+```
+- `email`은 앞 두 글자까지만 보낸다(두 글자 이하면 한 글자 이상 가린다). 등록하지 않았거나 이메일 모양이 아니면 빈 문자열. 로그인한 적이 없으면 `last_login`은 `null`, 프로필이 없는 계정은 `sido`·`sigungu`가 `null`
+- `is_active: false`가 이용 정지다. `is_admin: true`(관리자·슈퍼유저)는 정지할 수 없다
+- `summary`는 검색 조건과 관계없이 전체 회원 기준이다. `total`(목록)은 검색 조건에 맞는 수
+
+**오류**: `400 INVALID_PARAMETER`, `401`, `403`
+
+#### `PATCH /api/ops/members/{id}` — 이용 정지·해제 (관리자, SCR-024, REQ-OPS-004)
+본문 `{ "is_active": false }`(정지) 또는 `true`(해제). **200** `data` = 회원 목록의 한 줄.
+정지하면 로그인해 있던 세션도 다음 요청부터 `401`이다. 글·댓글·기록은 그대로 둔다. 세션을 지우지는 않으므로, 만료 전에 풀면 다시 로그인하지 않아도 된다.
+**오류**: `400 VALIDATION_ERROR`, `401`, `403`, `404`, `409 ADMIN_MEMBER`(관리자·슈퍼유저는 바꿀 수 없음)
+
+---
+
 ## 3. 2주차 이후 API (주소 목록)
 
 상세는 해당 주차 시작 전에 이 문서에 추가한다.
@@ -1397,6 +1485,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | POST | `/api/chat/messages` | 회원 | **(2.7에 상세)** 질문 보내기 → 스트리밍 응답(SSE: 진행 상태 → 답변 → 출처) | SCR-011 | REQ-CHT-001~007 | 4 |
 | GET | `/api/chat/sessions` | 회원 | **(2.7에 상세)** 이전 대화 목록 | SCR-011 | REQ-CHT-008 | 4 |
 | GET | `/api/chat/sessions/{id}` | 회원 | **(2.7에 상세)** 대화 내용 | SCR-011 | REQ-CHT-008 | 4 |
+| DELETE | `/api/chat/sessions/{id}` | 회원 | **(2.7에 상세)** 대화 삭제 | SCR-011 | REQ-CHT-008 | 4 |
 | GET | `/api/farming/monthly` | 전체 | **(2.8에 상세)** 이번 달 할 일 (item_id, month) | SCR-003, 012 | REQ-RAG-002 | 4 |
 | GET | `/api/farming/calendar` | 전체 | **(2.8에 상세)** 연간 작업 일정 | SCR-012 | REQ-RAG-003 | 4 |
 | GET | `/api/farming/summary` | 전체 | **(2.8에 상세)** 품목 요약 | SCR-012 | REQ-RAG-006 | 4 |

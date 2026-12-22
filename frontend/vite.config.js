@@ -15,6 +15,9 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  test: {
+    environment: './tests/helpers/client-env.js', // 화면 파일을 브라우저용으로 변환해 이벤트까지 테스트한다
+  },
   server: {
     host: '0.0.0.0', // 컨테이너 밖(내 PC 브라우저)에서 접속할 수 있게
     port: 5173,

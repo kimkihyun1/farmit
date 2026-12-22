@@ -195,6 +195,7 @@ def me_data(user):
         'storage_cost_per_week': profile.storage_cost_per_week,
         'loss_rate': float(profile.loss_rate),
         'chat_remaining_today': remaining_today(user),
+        'is_staff': user.is_staff,  # 관리자 메뉴를 보일지 정할 때만 쓴다. 권한은 각 API가 막는다
     })
     return data
 

@@ -105,7 +105,7 @@ describe('올린 사진 보관 (REQ-CHT-010)', () => {
       setItem: (k, v) => store.set(k, v),
       removeItem: (k) => store.delete(k),
     }
-    const { clearChatPhotos, loadChatPhoto, saveChatPhoto, toViewMessages: toView } = await import('@/utils/chat')
+    const { clearChatPhotos, loadChatPhoto, removeChatPhotos, saveChatPhoto, toViewMessages: toView } = await import('@/utils/chat')
     saveChatPhoto(7, 1, 'data:image/jpeg;base64,AAA')
     expect(loadChatPhoto(7, 1)).toBe('data:image/jpeg;base64,AAA')
     expect(loadChatPhoto(7, 0)).toBe('')
@@ -125,8 +125,13 @@ describe('올린 사진 보관 (REQ-CHT-010)', () => {
     expect(loadChatPhoto(7, 1)).toBe('')
     expect(loadChatPhoto(9, 39)).toBe('x')
 
-    clearChatPhotos()
+    saveChatPhoto(90, 0, 'y')
+    removeChatPhotos(9) // 지운 대화의 사진만 지운다 (90번 대화는 그대로)
     expect(loadChatPhoto(9, 39)).toBe('')
+    expect(loadChatPhoto(90, 0)).toBe('y')
+
+    clearChatPhotos()
+    expect(loadChatPhoto(90, 0)).toBe('')
     delete globalThis.localStorage
   })
 })

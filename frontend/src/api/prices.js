@@ -13,6 +13,15 @@ export async function fetchRealtimePrices(itemId) {
 }
 
 /**
+ * 같은 날 시장별 확정 가격 GET /api/prices/compare. date('YYYY-MM-DD')를 비우면 서버가 가장 최근 정산일로 고른다.
+ * 반환: { data: [{ market_id, market_name, avg_price, volume_kg }], meta: { date, price_unit, ... } }
+ */
+export async function fetchSettledPrices(itemId, date) {
+  const res = await http.get('/prices/compare', { params: { item_id: itemId, date: date || undefined } })
+  return res.data
+}
+
+/**
  * 주간 가격 예측 GET /api/forecasts (docs/api.md 2.5, K13). 가장 최근 기준 주의 시장 × horizon 행 (저장성 1~4, 단기 품목 1~2).
  * 반환: { data: [{ market_name, horizon, pred_price, lower80, upper80, last_week_price, holiday_notice, ... }],
  *        meta: { forecast_available, base_week, is_stale, message? } }
