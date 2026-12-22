@@ -79,12 +79,7 @@ function readPhotoStore() {
   }
 }
 
-// 지운 대화의 id. 사진 줄이기가 삭제보다 늦게 끝나도 지운 대화의 사진을 다시 넣지 않는다 (대화 id는 다시 쓰이지 않는다)
-const removedSessions = new Set()
-
-export function saveChatPhoto(sessionId, userIndex, dataUrl) {
-  if (removedSessions.has(sessionId)) return
-  const key = `${sessionId}:${userIndex}`
+function putPhoto(key, dataUrl) {
   const list = [...readPhotoStore().filter(([k]) => k !== key), [key, dataUrl]].slice(-PHOTO_STORE_MAX)
   // 저장 공간이 모자라면 오래된 사진부터 버리고 다시 넣는다
   while (list.length) {
@@ -97,14 +92,51 @@ export function saveChatPhoto(sessionId, userIndex, dataUrl) {
   }
 }
 
+export function saveChatPhoto(sessionId, userIndex, dataUrl) {
+  putPhoto(`${sessionId}:${userIndex}`, dataUrl)
+}
+
+// 사진을 줄이는 사이 대화를 지우거나 로그아웃·탈퇴하면 그 사진을 넣지 않아야 한다. 다른 탭에서 해도 마찬가지다.
+// 그래서 보낼 때 빈 자리([열쇠, ''])를 먼저 만들고, 다 줄였을 때 자리가 남아 있어야만 채운다.
+// 저장소는 탭끼리 함께 쓰므로 어느 탭에서 지우든 자리도 같이 없어진다 (탭 사이 알림이나 지운 대화 목록이 필요 없다).
+
+/** 보내기 직전에 자리를 만들고 열쇠를 돌려준다. 새 대화는 아직 id가 없어 임시 열쇠를 쓴다 */
+export function holdChatPhoto(sessionId, userIndex) {
+  const key = `${sessionId ?? `new-${Date.now()}-${Math.random()}`}:${userIndex}`
+  if (!readPhotoStore().some(([k]) => k === key)) putPhoto(key, '')
+  return key
+}
+
+/** 새 대화의 id를 받으면 임시 열쇠를 바꾼다 → 그 대화를 지울 때 자리도 지워진다. 자리가 이미 없으면 그대로 둔다 */
+export function nameHeldPhoto(key, sessionId, userIndex) {
+  const named = `${sessionId}:${userIndex}`
+  if (key === named || !readPhotoStore().some(([k]) => k === key)) return key
+  dropHeldPhoto(key)
+  putPhoto(named, '')
+  return named
+}
+
+/** 자리가 남아 있을 때만 사진을 넣는다 */
+export function fillHeldPhoto(key, dataUrl) {
+  if (readPhotoStore().some(([k]) => k === key)) putPhoto(key, dataUrl)
+}
+
+/** 질문이 저장되지 않았거나 사진을 줄이지 못했으면 빈 자리를 치운다 */
+export function dropHeldPhoto(key) {
+  removePhotos(([k, dataUrl]) => k === key && !dataUrl)
+}
+
 export function loadChatPhoto(sessionId, userIndex) {
   return readPhotoStore().find(([k]) => k === `${sessionId}:${userIndex}`)?.[1] ?? ''
 }
 
 /** 대화를 지우면 이 브라우저에 둔 그 대화의 사진도 지운다 */
 export function removeChatPhotos(sessionId) {
-  removedSessions.add(sessionId)
-  const list = readPhotoStore().filter(([k]) => !k.startsWith(`${sessionId}:`))
+  removePhotos(([k]) => k.startsWith(`${sessionId}:`))
+}
+
+function removePhotos(match) {
+  const list = readPhotoStore().filter((entry) => !match(entry))
   try {
     globalThis.localStorage?.setItem(PHOTO_STORE_KEY, JSON.stringify(list))
   } catch {

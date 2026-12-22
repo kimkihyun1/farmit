@@ -32,9 +32,13 @@ class ChatSession(models.Model):
             return True
 
     def add_answer(self, content, sources, **fields):
-        """답변을 저장한다. 답변을 만드는 사이 회원이 대화를 지웠으면 글 없이 토큰만 남긴다."""
+        """답변을 저장한다. 답변을 만드는 사이 회원이 대화를 지웠으면 글 없이 토큰만 남긴다.
+        회원이 탈퇴해 대화 행이 없어졌으면 아무것도 저장하지 않고 None."""
         with transaction.atomic():
-            if ChatSession.objects.select_for_update().get(pk=self.pk).deleted_at:
+            locked = ChatSession.objects.select_for_update().filter(pk=self.pk).first()
+            if locked is None:
+                return None
+            if locked.deleted_at:
                 content, sources = '', []
             return ChatMessage.objects.create(session=self, role='assistant', content=content, sources=sources, **fields)
 

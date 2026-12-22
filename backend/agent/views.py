@@ -5,7 +5,6 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch
@@ -17,7 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.responses import error, ok
-from chat.limits import over_limit, remaining_today, seconds_to_midnight
+from chat.limits import lock_member, over_limit, remaining_today, seconds_to_midnight
 from chat.models import ChatMessage, ChatSession
 from chat.prompts import DISCLAIMER
 from codes.models import Item
@@ -299,7 +298,7 @@ def todo_explain(request, todo_id):
     if hit:
         return ok({**hit, 'cached': True}, {'remaining_today': remaining_today(user)})
     with transaction.atomic():
-        get_user_model().objects.select_for_update().filter(pk=user.pk).first()   # 동시 요청이 한도를 함께 넘지 않게
+        lock_member(user)
         if over_limit(user):
             wait = seconds_to_midnight()
             res = error(429, 'CHAT_DAILY_LIMIT', f'오늘 질문 {settings.LLM_DAILY_LIMIT}회를 모두 썼습니다. 내일 다시 이용해 주세요.',

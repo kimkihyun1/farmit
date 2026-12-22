@@ -121,9 +121,16 @@ class EraseFlowTests(ChatBase):
         self.assertTrue(dict(sse(self.ask(question)))['done']['cached'])
 
     def test_withdraw_deletes_erased_sessions_too(self):
-        s = self.talk()
-        self.client.delete(session_url(s))
-        self.user.delete()
+        erased, others = self.talk(), self.talk(self.other)
+        self.talk()
+        self.client.delete(session_url(erased))
+        wrong = self.client.delete('/api/users/me', {'password': 'x'}, format='json')
+        self.assertEqual((wrong.status_code, ChatSession.objects.count()), (401, 3))
+        res = self.client.delete('/api/users/me', {'password': 'pw12345678!'}, format='json')
+        self.assertEqual(res.status_code, 204)
+        self.assertEqual(list(ChatSession.objects.all()), [others])   # 다른 회원의 대화는 그대로
+        self.assertFalse(ChatMessage.objects.exclude(session=others).exists())
+        others.delete()
         self.assertFalse(ChatSession.objects.exists() or ChatMessage.objects.exists())
 
 
@@ -279,12 +286,12 @@ class EraseConcurrencyTests(TransactionTestCase):
     def test_two_questions_at_once_do_not_pass_limit_together(self):
         """대화 행을 함께 잠가도 회원별 동시 요청 한도 검사는 그대로"""
         from chat import views
-        both, real = threading.Barrier(2, timeout=WAIT), views.get_user_model
+        both, real = threading.Barrier(2, timeout=WAIT), views.lock_member
 
-        def user_model():
+        def lock_together(user):
             both.wait()
-            return real()
-        with mock.patch.object(views, 'get_user_model', user_model):
+            real(user)
+        with mock.patch.object(views, 'lock_member', lock_together):
             t1, a = self.start(self.asker())
             t2, b = self.start(self.asker())
             self.finish(t1, t2)

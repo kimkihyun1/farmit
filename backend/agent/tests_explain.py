@@ -260,6 +260,14 @@ class ExplainApiTest(ExplainBase):
         self.assertEqual([(m.content, m.sources) for m in messages], [('', []), ('', [])])
         self.assertEqual((messages[1].input_tokens, messages[1].output_tokens), (150, 40))
 
+    def test_설명을_만드는_사이_탈퇴하면_기록하지_않는다(self):
+        def withdraw_then_answer(*args, **kwargs):
+            type(self.user).objects.filter(pk=self.user.pk).delete()
+            return {'relevant': [1], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1]'}, [result('{}')]
+        self.llm(None).side_effect = withdraw_then_answer
+        self.assertEqual(self.client.post(self.url).status_code, 200)
+        self.assertFalse(ChatSession.objects.exists() or ChatMessage.objects.exists())
+
     def test_대화를_지워도_할_일_설명은_다시_볼_수_있다(self):
         """설명 캐시(하루)는 할 일에 딸린 것이라 채팅 대화를 지워도 남고, 다시 볼 때 한도를 쓰지 않는다"""
         called = self.llm({'relevant': [1], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1]'})

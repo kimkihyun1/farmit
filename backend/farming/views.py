@@ -5,7 +5,6 @@
 import logging
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import serializers
 from rest_framework.authentication import SessionAuthentication
@@ -14,7 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import SimpleRateThrottle
 
 from api.responses import error, ok
-from chat.limits import over_limit, remaining_today, seconds_to_midnight
+from chat.limits import lock_member, over_limit, remaining_today, seconds_to_midnight
 from chat.models import ChatMessage, ChatSession
 from codes.models import Item
 from farming import diagnose as diag
@@ -237,7 +236,7 @@ def diagnose_view(request):
     shown = ('[사진] ' if image else '') + symptom   # 기록용. 사진은 저장하지 않는다
     user = request.user
     with transaction.atomic():
-        get_user_model().objects.select_for_update().filter(pk=user.pk).first()   # 동시 요청이 한도를 함께 넘지 않게
+        lock_member(user)
         if over_limit(user):
             wait = seconds_to_midnight()
             res = error(429, 'CHAT_DAILY_LIMIT', f'오늘 질문 {settings.LLM_DAILY_LIMIT}회를 모두 썼습니다. 내일 다시 이용해 주세요.',

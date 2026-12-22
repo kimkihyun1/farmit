@@ -13,13 +13,12 @@ vi.mock('vue-router', () => ({
 vi.mock('@/api/chat', () => ({
   fetchChatSessions: vi.fn(), fetchChatSession: vi.fn(), deleteChatSession: vi.fn(), sendChatMessage: vi.fn(),
 }))
+vi.mock('@/api/http', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
 vi.mock('@/utils/image', async (original) => ({ ...(await original()), thumbnailDataUrl: vi.fn() }))
 
 import * as api from '@/api/chat'
-import { useAuthStore } from '@/stores/auth'
-import { clearChatPhotos, loadChatPhoto, saveChatPhoto } from '@/utils/chat'
+import { PHOTO_PREFIX, loadChatPhoto, saveChatPhoto } from '@/utils/chat'
 import { thumbnailDataUrl } from '@/utils/image'
-import ChatView from '@/views/ChatView.vue'
 
 const flush = async () => {
   for (let i = 0; i < 12; i++) await nextTick()
@@ -29,8 +28,9 @@ const apiError = (status) => ({ apiError: { status } })
 let ids // 서버에 있는 대화 id (최근 순)
 let held // 붙잡아 둔 응답 { list: [], open: [], delete: [], send: [], thumb: [] }
 let hold // 붙잡을 요청 종류
-let app
-let vm
+let apps // 연 탭들
+let vm // 첫 탭의 화면
+let auth // 첫 탭의 로그인 상태
 
 /** 답을 바로 주거나(기본), hold에 든 종류면 held에 쌓아 두고 release()할 때 준다 */
 function answer(kind, make) {
@@ -50,20 +50,31 @@ const range = (from, to) => Array.from({ length: from - to + 1 }, (_, i) => from
 
 async function open(count) {
   ids = range(count, 1)
+  ;({ vm, auth } = await openTab())
+}
+
+/** 탭 하나를 연다. 화면·저장소 코드를 새로 읽어 탭마다(테스트마다) 모듈 안 상태가 따로다. localStorage와 서버만 함께 쓴다 */
+async function openTab() {
+  vi.resetModules()
+  const { default: ChatView } = await import('@/views/ChatView.vue')
+  const { useAuthStore } = await import('@/stores/auth')
   const noop = () => {}
   const node = () => ({})
   const { createApp } = createRenderer({
     insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop, parentNode: () => null, nextSibling: () => null,
     createElement: node, createText: node, createComment: node,
   })
-  app = createApp({ ...ChatView, render: () => null })
+  const app = createApp({ ...ChatView, render: () => null })
   const pinia = createPinia()
   setActivePinia(pinia)
   app.use(pinia)
   app.provide(ssrContextKey, {}) // vitest는 .vue를 서버 렌더링용으로 바꿔 읽어 이 값을 찾는다
-  useAuthStore().user = { username: 'u', chat_remaining_today: 20 }
-  vm = app.mount({}).$.setupState
+  const tabAuth = useAuthStore()
+  tabAuth.user = { username: 'u', chat_remaining_today: 20 }
+  const tab = { vm: app.mount({}).$.setupState, auth: tabAuth }
+  apps.push(app)
   await flush()
+  return tab
 }
 
 const shownIds = () => vm.sessions.map((s) => s.id)
@@ -81,6 +92,7 @@ async function release(kind, i = 0) {
 }
 
 beforeEach(() => {
+  apps = []
   held = { list: [], open: [], delete: [], send: [], thumb: [] }
   hold = new Set()
   const store = new Map()
@@ -109,7 +121,7 @@ beforeEach(() => {
   thumbnailDataUrl.mockImplementation((d) => answer('thumb', () => `small:${d}`))
 })
 afterEach(() => {
-  app?.unmount()
+  apps.forEach((app) => app.unmount())
   vi.unstubAllGlobals()
 })
 
@@ -326,12 +338,27 @@ describe('삭제·대화 열기·보내기가 겹칠 때', () => {
 })
 
 describe('사진 사본이 늦게 만들어질 때', () => {
-  async function sendPhoto() {
+  const STORE = 'farmit.chatPhotos'
+  const stored = () => JSON.parse(localStorage.getItem(STORE) ?? '[]')
+
+  async function sendPhoto(text = '사진 질문') {
     hold.add('thumb')
     vm.photo = 'big'
-    await ask('사진 질문')
+    await ask(text)
     return vm.sessionId
   }
+
+  it('지우거나 로그아웃하지 않으면 저장하고, 대화를 다시 열면 보인다', async () => {
+    await open(3)
+    const id = await sendPhoto()
+    expect(loadChatPhoto(id, 0)).toBe('') // 아직 줄이는 중
+    await release('thumb')
+    expect(stored()).toEqual([[`${id}:0`, 'small:big']])
+    vm.newChat()
+    api.fetchChatSession.mockResolvedValueOnce({ ...row(id), messages: [{ role: 'user', content: `${PHOTO_PREFIX}사진 질문` }] })
+    await vm.openSession(id)
+    expect(vm.messages[0].image).toBe('small:big')
+  })
 
   it('지운 대화의 사진은 다시 저장하지 않고, 다른 대화의 사진은 저장한다', async () => {
     await open(3)
@@ -341,16 +368,87 @@ describe('사진 사본이 늦게 만들어질 때', () => {
     await remove(gone)
     await release('thumb')
     await release('thumb')
-    expect(loadChatPhoto(gone, 0)).toBe('')
-    expect(loadChatPhoto(kept, 0)).toBe('small:big')
+    expect(stored()).toEqual([[`${kept}:0`, 'small:big']])
   })
 
-  it('로그아웃한 뒤에는 저장하지 않는다', async () => {
+  it('다른 탭에서 지운 대화의 사진은 저장하지 않고, 다른 대화의 사진은 저장한다', async () => {
     await open(3)
-    const id = await sendPhoto()
-    useAuthStore().user = null // stores/auth.js logout()과 같은 순서
-    clearChatPhotos()
+    const gone = await sendPhoto()
+    vm.newChat()
+    const kept = await sendPhoto()
+    const other = await openTab()
+    await other.vm.removeSession(row(gone))
     await release('thumb')
-    expect(loadChatPhoto(id, 0)).toBe('')
+    await release('thumb')
+    expect(stored()).toEqual([[`${kept}:0`, 'small:big']])
+  })
+
+  it('이어 묻는 질문을 보낸 직후(서버 응답 전) 다른 탭에서 대화를 지워도 저장하지 않는다', async () => {
+    await open(3)
+    await vm.openSession(3)
+    const other = await openTab()
+    api.sendChatMessage.mockImplementationOnce(async (body, { onEvent }) => {
+      await other.vm.removeSession(row(3))
+      onEvent('session', { session_id: 3, remaining_today: 19 })
+    })
+    await sendPhoto()
+    await release('thumb')
+    expect(stored()).toEqual([])
+  })
+
+  it.each([
+    ['로그아웃', (a) => a.logout()],
+    ['탈퇴', (a) => a.withdraw('pw')],
+  ])('%s한 뒤에는 저장하지 않는다', async (_, leave) => {
+    await open(3)
+    await sendPhoto()
+    await leave(auth)
+    await release('thumb')
+    expect(localStorage.getItem(STORE)).toBeNull()
+  })
+
+  it.each([
+    ['로그아웃', (a) => a.logout()],
+    ['탈퇴', (a) => a.withdraw('pw')],
+  ])('다른 탭에서 %s한 뒤에는 저장하지 않는다', async (_, leave) => {
+    await open(3)
+    await sendPhoto()
+    const other = await openTab()
+    await leave(other.auth)
+    expect(auth.user).not.toBeNull() // 이 탭은 아직 모른다
+    await release('thumb')
+    expect(localStorage.getItem(STORE)).toBeNull()
+  })
+
+  it('새 대화의 id를 받기 전에 다른 탭에서 로그아웃해도 저장하지 않는다', async () => {
+    await open(3)
+    const other = await openTab()
+    api.sendChatMessage.mockImplementationOnce(async (body, { onEvent }) => {
+      await other.auth.logout()
+      onEvent('session', { session_id: 4, remaining_today: 19 })
+    })
+    await sendPhoto()
+    await release('thumb')
+    expect(localStorage.getItem(STORE)).toBeNull()
+  })
+
+  it('질문이 저장되지 않았거나 사진을 줄이지 못하면 빈 자리를 남기지 않는다', async () => {
+    await open(3)
+    api.sendChatMessage.mockRejectedValueOnce(apiError(400))
+    await sendPhoto()
+    expect(stored()).toEqual([])
+    await sendPhoto()
+    held.thumb[0].fail(new Error('x'))
+    await flush()
+    expect(stored()).toEqual([])
+  })
+
+  it('저장소를 쓸 수 없어도 질문은 그대로 보낸다', async () => {
+    const blocked = () => { throw new Error('blocked') }
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked })
+    await open(3)
+    await sendPhoto()
+    await release('thumb')
+    expect([vm.sessionId, vm.messages[0].image, vm.messages[1].state]).toEqual([4, 'big', 'done'])
   })
 })

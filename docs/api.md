@@ -404,7 +404,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 { "password": "apple2026!" }
 ```
 
-**204** — 계정과 개인 데이터(프로필, 관심 품목, 관심 시장, 판매 기록, 알림, 채팅)를 모두 삭제하고 세션 종료
+**204** — 계정과 개인 데이터(프로필, 관심 품목, 관심 시장, 판매 기록, 알림, 채팅)를 모두 삭제하고 세션 종료. 채팅 요청과 겹치면 먼저 시작한 쪽이 끝난 뒤 처리한다 (잠그는 순서는 회원 → 대화). 뒤에 온 질문은 `401`, 답변을 만드는 중이던 스트림은 `error`(`NOT_FOUND`)로 끝나고 아무것도 저장하지 않는다
 
 **오류**: `401 INVALID_CREDENTIALS`(비밀번호 불일치)
 
@@ -967,7 +967,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | `reset` (드물게) | `{}` | 지금까지 `delta`로 보낸 글을 버린다. 화면은 그린 글을 지우고 다음 `delta`부터 새로 그린다. 에이전트가 글을 쓰다가 도구를 한 번 더 부른 경우에 온다 (그 글은 최종 답변에 들어가지 않는다) |
 | `sources` | `{"sources": [{"n": 1, "title": "사과 탄저병 (병)", "source_label": "농촌진흥청 ...", "url": "", "source_type": "ncpms_pest"}]}` | 답변에 **인용된** 근거만 (REQ-CHT-003). 안내 문구는 `[]` |
 | `done` | 아래 | 최종 답변. 화면은 delta로 그린 글을 `answer`로 바꿔 쓴다 (면책 문구 포함) |
-| `error` | `{"code": "UPSTREAM_ERROR"\|"UPSTREAM_TIMEOUT"\|"SERVICE_UNAVAILABLE"\|"INTERNAL_ERROR", "message": "..."}` | 스트림 도중 실패 (LLM·검색 저장소·서버 오류). 질문은 이미 저장돼 한도에 들어간다 |
+| `error` | `{"code": "UPSTREAM_ERROR"\|"UPSTREAM_TIMEOUT"\|"SERVICE_UNAVAILABLE"\|"NOT_FOUND"\|"INTERNAL_ERROR", "message": "..."}` | 스트림 도중 실패 (LLM·검색 저장소·서버 오류, `NOT_FOUND`는 답변을 만드는 사이 탈퇴). 질문은 이미 저장돼 한도에 들어간다 |
 
 `done`의 data:
 ```json

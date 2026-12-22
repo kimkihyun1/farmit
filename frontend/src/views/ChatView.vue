@@ -6,7 +6,8 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
-  CHAT_MAX_LENGTH, PHOTO_PREFIX, PHOTO_QUESTION, applyChatEvent, failReply, newReply, removeChatPhotos, saveChatPhoto, splitAnswer, toViewMessages,
+  CHAT_MAX_LENGTH, PHOTO_PREFIX, PHOTO_QUESTION, applyChatEvent, dropHeldPhoto, failReply, fillHeldPhoto, holdChatPhoto, nameHeldPhoto,
+  newReply, removeChatPhotos, splitAnswer, toViewMessages,
 } from '@/utils/chat'
 import { formatKstDateTime } from '@/utils/dates'
 import { thumbnailDataUrl, usePhotoAttach } from '@/utils/image'
@@ -16,7 +17,7 @@ import { thumbnailDataUrl, usePhotoAttach } from '@/utils/image'
 // 역할 배지 → 답변 조각 → 인용된 출처 순서로 채운다.
 // 왼쪽(모바일은 접는 목록)에 이전 대화 목록과 새 대화 버튼을 둔다 (REQ-CHT-008).
 // 사진을 붙이면 증상 진단으로 답한다 (REQ-CHT-010). 사진은 서버에 저장되지 않는다. 이전 대화를 다시 열면 이 브라우저에 둔 작은 사본을 보여 주고,
-// 다른 기기이거나 로그아웃했으면 "[사진]" 표시만 보인다 (utils/chat.js saveChatPhoto).
+// 다른 기기이거나 로그아웃했으면 "[사진]" 표시만 보인다 (utils/chat.js holdChatPhoto).
 const MAX_LENGTH = CHAT_MAX_LENGTH
 const auth = useAuthStore()
 const router = useRouter()
@@ -83,6 +84,7 @@ async function send() {
   photo.value = ''
   sending.value = true
   controller = new AbortController()
+  let unsavedPhoto = shown ? holdChatPhoto(sessionId.value, userIndex) : '' // 질문이 저장되기 전까지의 사진 자리
   scrollToBottom()
 
   try {
@@ -94,12 +96,13 @@ async function send() {
           sessionId.value = data.session_id
           setRemaining(data.remaining_today)
           // 서버는 사진을 저장하지 않는다. 대화를 다시 열 때 보이게 작은 사본을 이 브라우저에 둔다
-          // 줄이는 사이 로그아웃했으면(사진을 모두 지운 뒤) 넣지 않는다
-          const owner = auth.user?.username
-          if (shown) {
+          // 그사이 대화를 지우거나 로그아웃했으면(다른 탭 포함) 자리가 없어져 넣지 않는다
+          if (unsavedPhoto) {
+            const key = nameHeldPhoto(unsavedPhoto, data.session_id, userIndex)
+            unsavedPhoto = ''
             thumbnailDataUrl(shown)
-              .then((small) => auth.user?.username === owner && saveChatPhoto(data.session_id, userIndex, small))
-              .catch(() => {})
+              .then((small) => fillHeldPhoto(key, small))
+              .catch(() => dropHeldPhoto(key))
           }
         } else {
           applyChatEvent(reply, name, data)
@@ -133,6 +136,7 @@ async function send() {
     }
     failReply(reply, api.message || '답변을 받지 못했습니다. 잠시 후 다시 시도해 주세요.')
   } finally {
+    if (unsavedPhoto) dropHeldPhoto(unsavedPhoto)
     sending.value = false
     controller = null
   }

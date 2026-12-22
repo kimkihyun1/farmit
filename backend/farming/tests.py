@@ -379,6 +379,26 @@ class DiagnoseTests(Base):
         m = ChatMessage.objects.get(role='assistant')
         self.assertEqual((m.input_tokens, m.output_tokens, m.latency_ms), (150, 40, 5))
 
+    def test_withdrawn_member_leaves_no_history(self):
+        """탈퇴와 겹침: 저장 직전에 탈퇴했으면 401, 진단을 만드는 사이 탈퇴했으면 결과만 주고 기록하지 않는다"""
+        from farming import views
+        real, r = views.lock_member, self.complete.return_value
+
+        def withdraw(*args, **kwargs):
+            User.objects.filter(pk=self.user.pk).delete()
+            return r
+
+        def withdraw_then_lock(user):
+            withdraw()
+            real(user)
+        with mock.patch.object(views, 'lock_member', withdraw_then_lock):
+            self.assertEqual(self.post().status_code, 401)
+        self.complete.assert_not_called()
+        # 401은 트랜잭션을 되돌리므로 테스트 안에서 지운 회원이 되살아난다 → 이어서 두 번째 경우를 본다
+        self.complete.side_effect = withdraw
+        self.assertEqual(self.post().status_code, 200)
+        self.assertFalse(ChatSession.objects.exists() or ChatMessage.objects.exists())
+
     @override_settings(LLM_DAILY_LIMIT=1)
     def test_daily_limit_429(self):
         self.assertEqual(self.post().status_code, 200)
