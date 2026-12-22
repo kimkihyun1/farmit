@@ -443,6 +443,181 @@ describe('사진 사본이 늦게 만들어질 때', () => {
     expect(stored()).toEqual([])
   })
 
+  // ── 저장된 사진 30장이 있을 때 (자리는 30장에 세지 않는다) ──
+  const photos = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => [`${from + i}:0`, `p${from + i}`])
+  const fill30 = () => photos(101, 130).forEach(([k, d]) => saveChatPhoto(k.split(':')[0], 0, d))
+  const abort = Object.assign(new Error('취소'), { name: 'AbortError' })
+
+  it.each([
+    ['400', apiError(400)], ['404', apiError(404)], ['429', apiError(429)], ['네트워크 오류', apiError(0)], ['취소', abort],
+  ])('질문이 저장되지 않으면(%s) 있던 30장이 그대로다', async (_, failure) => {
+    await open(3)
+    fill30()
+    api.sendChatMessage.mockRejectedValueOnce(failure)
+    await sendPhoto()
+    expect(stored()).toEqual(photos(101, 130))
+  })
+
+  it('사진을 줄이지 못해도 있던 30장이 그대로다', async () => {
+    await open(3)
+    fill30()
+    await sendPhoto()
+    held.thumb[0].fail(new Error('x'))
+    await flush()
+    expect(stored()).toEqual(photos(101, 130))
+  })
+
+  it('여러 장을 줄이는 동안에는 있던 30장이 그대로고, 저장할 때마다 가장 오래된 것만 빠진다', async () => {
+    await open(3)
+    fill30()
+    const sent = []
+    for (let i = 0; i < 3; i++) {
+      sent.push(await sendPhoto())
+      vm.newChat()
+    }
+    expect(stored().filter(([, d]) => d)).toEqual(photos(101, 130))
+    await release('thumb')
+    expect(stored().filter(([, d]) => d)).toEqual([...photos(102, 130), [`${sent[0]}:0`, 'small:big']])
+    await release('thumb')
+    await release('thumb')
+    expect(stored()).toEqual([...photos(104, 130), ...sent.map((id) => [`${id}:0`, 'small:big'])])
+  })
+
+  it('보내다 만 자리는 쌓이지 않고, 사진을 밀어내지도 않는다', async () => {
+    const { holdChatPhoto } = await import('@/utils/chat')
+    fill30()
+    for (let i = 0; i < 100; i++) holdChatPhoto(null, 0)
+    expect(stored().filter(([, d]) => !d)).toHaveLength(30)
+    expect(stored().filter(([, d]) => d)).toEqual(photos(101, 130))
+  })
+
+  /** 저장소에 limit 글자까지만 들어간다 */
+  function limitStorage(limit) {
+    const store = new Map([[STORE, localStorage.getItem(STORE)]])
+    vi.stubGlobal('localStorage', {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        if (v.length > limit) throw new Error('QuotaExceededError')
+        store.set(k, v)
+      },
+      removeItem: (k) => store.delete(k),
+    })
+  }
+
+  it.each([['쓰기가 막히면', 0], ['자리를 만들 공간도 없으면', 5]])('%s 질문은 보내고 있던 사진은 그대로 둔다', async (_, spare) => {
+    await open(3)
+    fill30()
+    limitStorage(spare && localStorage.getItem(STORE).length + spare)
+    await sendPhoto()
+    await release('thumb')
+    expect([vm.sessionId, vm.messages[1].state]).toEqual([4, 'done'])
+    expect(stored()).toEqual(photos(101, 130))
+  })
+
+  it('사진을 넣을 공간만 모자라면 저장할 때 오래된 사진부터 필요한 만큼만 버린다', async () => {
+    await open(3)
+    photos(101, 103).forEach(([k, d]) => saveChatPhoto(k.split(':')[0], 0, d.repeat(50)))
+    limitStorage(localStorage.getItem(STORE).length + 60)
+    thumbnailDataUrl.mockResolvedValueOnce('n'.repeat(200))
+    await sendPhoto()
+    expect(stored().map(([k]) => k)).toEqual(['102:0', '103:0', '4:0'])
+  })
+
+  // ── 두 탭이 같은 대화에 같은 질문 순서로 사진을 보낼 때 ──
+  describe('두 탭이 같은 대화에 함께 보내면', () => {
+    let A, B
+    /** 사진 질문을 보낸다. 반환: 전송을 실패시키는 함수 (fails일 때) */
+    async function sendIn(tab, photo, fails) {
+      let fail
+      if (fails) api.sendChatMessage.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+      tab.vm.photo = photo
+      tab.vm.onKeydown({ key: 'Enter', shiftKey: false, isComposing: false, preventDefault() {} })
+      await flush()
+      return async () => {
+        fail(apiError(400))
+        await flush()
+      }
+    }
+    beforeEach(async () => {
+      await open(3)
+      A = { vm, auth }
+      B = await openTab()
+      await A.vm.openSession(3)
+      await B.vm.openSession(3)
+      saveChatPhoto(3, 0, 'old') // 앞 질문의 사진
+      saveChatPhoto(2, 0, 'other') // 다른 대화의 사진
+      hold.add('thumb')
+    })
+    const OLD = [['3:0', 'old'], ['2:0', 'other']]
+
+    it('자리는 요청마다 따로 있다', async () => {
+      await sendIn(A, 'A')
+      await sendIn(B, 'B')
+      const names = stored().filter(([, d]) => !d).map(([k]) => k)
+      expect(names.map((k) => k.split('#')[0])).toEqual(['3:1', '3:1'])
+      expect(new Set(names).size).toBe(2)
+    })
+
+    it.each([['A', 'B'], ['B', 'A']])('%s가 저장되고 %s의 전송이 실패하면 저장된 쪽 사진만 남는다', async (ok) => {
+      const [good, bad] = ok === 'A' ? [A, B] : [B, A]
+      let failBad
+      if (ok === 'A') {
+        await sendIn(good, ok)
+        failBad = await sendIn(bad, 'x', true)
+      } else {
+        failBad = await sendIn(bad, 'x', true)
+        await sendIn(good, ok)
+      }
+      await failBad()
+      await release('thumb')
+      expect(stored()).toEqual([...OLD, ['3:1', `small:${ok}`]])
+    })
+
+    it('A의 사진을 줄이지 못해도 B의 사진은 저장한다', async () => {
+      await sendIn(A, 'A')
+      await sendIn(B, 'B')
+      held.thumb.shift().fail(new Error('x'))
+      await flush()
+      await release('thumb')
+      expect(stored()).toEqual([...OLD, ['3:1', 'small:B']])
+    })
+
+    it('둘 다 실패하면 자리 없이 있던 사진만 남는다', async () => {
+      const failA = await sendIn(A, 'A', true)
+      const failB = await sendIn(B, 'B', true)
+      await failA()
+      await failB()
+      expect(stored()).toEqual(OLD)
+    })
+
+    it('이미 저장된 사진과 같은 순서로 보낸 질문이 실패해도 그 사진은 남는다', async () => {
+      await sendIn(A, 'A')
+      await release('thumb')
+      const failB = await sendIn(B, 'B', true)
+      await failB()
+      expect(stored()).toEqual([...OLD, ['3:1', 'small:A']])
+    })
+
+    it('대화를 지우면 둘 다 저장하지 않고, 다른 대화의 사진은 남는다', async () => {
+      await sendIn(A, 'A')
+      await sendIn(B, 'B')
+      const C = await openTab()
+      await C.vm.removeSession(row(3))
+      await release('thumb')
+      await release('thumb')
+      expect(stored()).toEqual([['2:0', 'other']])
+    })
+
+    it.each([['로그아웃', (a) => a.logout()], ['탈퇴', (a) => a.withdraw('pw')]])('%s하면 둘 다 저장하지 않는다', async (_, leave) => {
+      await sendIn(A, 'A')
+      await sendIn(B, 'B')
+      await leave((await openTab()).auth)
+      await release('thumb')
+      await release('thumb')
+      expect(localStorage.getItem(STORE)).toBeNull()
+    })
+  })
+
   it('저장소를 쓸 수 없어도 질문은 그대로 보낸다', async () => {
     const blocked = () => { throw new Error('blocked') }
     vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked })

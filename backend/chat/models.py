@@ -1,5 +1,6 @@
 """채팅 대화 기록 (Y13, REQ-CHT-008, REQ-NFR-002·008). 회원 탈퇴 시 CASCADE로 함께 지운다."""
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -30,6 +31,19 @@ class ChatSession(models.Model):
             locked.save(update_fields=['title', 'deleted_at'])
             locked.messages.update(content='', sources=[])
             return True
+
+    def discard(self):
+        """답을 만들지 못했거나 LLM을 쓰지 않은 임시 대화를 행까지 지워 하루 한도를 돌려준다 (회원이 지우는 erase와 다르다).
+
+        그냥 delete()하면 메시지 → 대화 순으로 잠가 회원 탈퇴와 교착이 난다. 탈퇴·질문 저장과 같은 회원 → 대화 순으로 잠근다.
+        대화만 잠그면 모자라다: 탈퇴가 user_id 인덱스를 먼저 잠그고 있어 행을 지울 때 다시 엇갈린다.
+        이미 없는 대화면 아무것도 하지 않는다.
+        """
+        with transaction.atomic():
+            get_user_model().objects.select_for_update().filter(pk=self.user_id).first()
+            locked = ChatSession.objects.select_for_update().filter(pk=self.pk).first()
+            if locked is not None:
+                locked.delete()
 
     def add_answer(self, content, sources, **fields):
         """답변을 저장한다. 답변을 만드는 사이 회원이 대화를 지웠으면 글 없이 토큰만 남긴다.

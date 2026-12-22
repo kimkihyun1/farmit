@@ -98,7 +98,7 @@ async function send() {
           // 서버는 사진을 저장하지 않는다. 대화를 다시 열 때 보이게 작은 사본을 이 브라우저에 둔다
           // 그사이 대화를 지우거나 로그아웃했으면(다른 탭 포함) 자리가 없어져 넣지 않는다
           if (unsavedPhoto) {
-            const key = nameHeldPhoto(unsavedPhoto, data.session_id, userIndex)
+            const key = nameHeldPhoto(unsavedPhoto, data.session_id)
             unsavedPhoto = ''
             thumbnailDataUrl(shown)
               .then((small) => fillHeldPhoto(key, small))

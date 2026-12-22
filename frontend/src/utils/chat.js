@@ -79,51 +79,60 @@ function readPhotoStore() {
   }
 }
 
-function putPhoto(key, dataUrl) {
-  const list = [...readPhotoStore().filter(([k]) => k !== key), [key, dataUrl]].slice(-PHOTO_STORE_MAX)
+export function saveChatPhoto(sessionId, userIndex, dataUrl) {
+  const key = `${sessionId}:${userIndex}`
+  const list = readPhotoStore()
+  const held = list.filter(([, d]) => !d) // 아직 줄이는 중인 자리는 30장에 세지 않는다
+  const photos = [...list.filter(([k, d]) => d && k !== key), [key, dataUrl]].slice(-PHOTO_STORE_MAX)
   // 저장 공간이 모자라면 오래된 사진부터 버리고 다시 넣는다
-  while (list.length) {
-    try {
-      globalThis.localStorage?.setItem(PHOTO_STORE_KEY, JSON.stringify(list))
-      return
-    } catch {
-      list.shift()
-    }
+  while (photos.length && !writePhotoStore([...held, ...photos])) photos.shift()
+}
+
+/** 저장했으면 true. 공간이 모자라거나 저장소를 못 쓰는 브라우저면 false (있던 내용은 그대로) */
+function writePhotoStore(list) {
+  try {
+    globalThis.localStorage?.setItem(PHOTO_STORE_KEY, JSON.stringify(list))
+    return true
+  } catch {
+    return false
   }
 }
 
-export function saveChatPhoto(sessionId, userIndex, dataUrl) {
-  putPhoto(`${sessionId}:${userIndex}`, dataUrl)
-}
-
 // 사진을 줄이는 사이 대화를 지우거나 로그아웃·탈퇴하면 그 사진을 넣지 않아야 한다. 다른 탭에서 해도 마찬가지다.
-// 그래서 보낼 때 빈 자리([열쇠, ''])를 먼저 만들고, 다 줄였을 때 자리가 남아 있어야만 채운다.
+// 그래서 보낼 때 빈 자리([자리 이름, ''])를 먼저 만들고, 다 줄였을 때 자리가 남아 있어야만 사진을 저장한다.
 // 저장소는 탭끼리 함께 쓰므로 어느 탭에서 지우든 자리도 같이 없어진다 (탭 사이 알림이나 지운 대화 목록이 필요 없다).
+// 자리 이름은 "대화 id:질문 순서#요청마다 다른 값"이다 → 두 탭이 같은 질문 순서로 보내도 남의 자리나 저장된 사진을 건드리지 않는다.
 
-/** 보내기 직전에 자리를 만들고 열쇠를 돌려준다. 새 대화는 아직 id가 없어 임시 열쇠를 쓴다 */
+/** 보내기 직전에 자리를 만들고 이름을 돌려준다. 새 대화는 아직 id가 없어 new로 둔다. 공간이 없으면 있던 사진을 버리지 않고 자리를 만들지 않는다 */
 export function holdChatPhoto(sessionId, userIndex) {
-  const key = `${sessionId ?? `new-${Date.now()}-${Math.random()}`}:${userIndex}`
-  if (!readPhotoStore().some(([k]) => k === key)) putPhoto(key, '')
-  return key
+  const name = `${sessionId ?? 'new'}:${userIndex}#${Date.now()}-${Math.random()}`
+  const list = readPhotoStore()
+  // 보내는 중에 창을 닫으면 자리가 남는다. 최근 것만 두어 쌓이지 않게 한다
+  const held = [...list.filter(([, d]) => !d), [name, '']].slice(-PHOTO_STORE_MAX)
+  writePhotoStore([...held, ...list.filter(([, d]) => d)])
+  return name
 }
 
-/** 새 대화의 id를 받으면 임시 열쇠를 바꾼다 → 그 대화를 지울 때 자리도 지워진다. 자리가 이미 없으면 그대로 둔다 */
-export function nameHeldPhoto(key, sessionId, userIndex) {
-  const named = `${sessionId}:${userIndex}`
-  if (key === named || !readPhotoStore().some(([k]) => k === key)) return key
-  dropHeldPhoto(key)
-  putPhoto(named, '')
+const isHeld = (name) => readPhotoStore().some(([k]) => k === name)
+
+/** 새 대화의 id를 받으면 자리 이름에 넣는다 → 그 대화를 지울 때 자리도 지워진다. 자리가 이미 없으면 다시 만들지 않는다 */
+export function nameHeldPhoto(name, sessionId) {
+  if (!isHeld(name)) return name
+  const named = name.replace(/^new:/, `${sessionId}:`)
+  if (named !== name) writePhotoStore(readPhotoStore().map(([k, d]) => [k === name ? named : k, d]))
   return named
 }
 
-/** 자리가 남아 있을 때만 사진을 넣는다 */
-export function fillHeldPhoto(key, dataUrl) {
-  if (readPhotoStore().some(([k]) => k === key)) putPhoto(key, dataUrl)
+/** 자리가 남아 있을 때만 그 자리를 치우고 사진을 저장한다 */
+export function fillHeldPhoto(name, dataUrl) {
+  if (!isHeld(name)) return
+  dropHeldPhoto(name)
+  saveChatPhoto(...name.split('#')[0].split(':'), dataUrl)
 }
 
-/** 질문이 저장되지 않았거나 사진을 줄이지 못했으면 빈 자리를 치운다 */
-export function dropHeldPhoto(key) {
-  removePhotos(([k, dataUrl]) => k === key && !dataUrl)
+/** 질문이 저장되지 않았거나 사진을 줄이지 못했으면 자기 자리만 치운다 */
+export function dropHeldPhoto(name) {
+  if (isHeld(name)) removePhotos((k) => k === name)
 }
 
 export function loadChatPhoto(sessionId, userIndex) {
@@ -132,16 +141,11 @@ export function loadChatPhoto(sessionId, userIndex) {
 
 /** 대화를 지우면 이 브라우저에 둔 그 대화의 사진도 지운다 */
 export function removeChatPhotos(sessionId) {
-  removePhotos(([k]) => k.startsWith(`${sessionId}:`))
+  removePhotos((k) => k.startsWith(`${sessionId}:`))
 }
 
 function removePhotos(match) {
-  const list = readPhotoStore().filter((entry) => !match(entry))
-  try {
-    globalThis.localStorage?.setItem(PHOTO_STORE_KEY, JSON.stringify(list))
-  } catch {
-    // 저장소를 못 쓰는 브라우저: 넣은 것도 없다
-  }
+  writePhotoStore(readPhotoStore().filter(([k]) => !match(k)))
 }
 
 export function clearChatPhotos() {

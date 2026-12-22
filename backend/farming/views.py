@@ -248,20 +248,20 @@ def diagnose_view(request):
     try:
         result, usage = _diagnose(crop, item.name, symptom, image)
     except StoreUnavailable:
-        session.delete()
+        session.discard()
         return error(503, 'SERVICE_UNAVAILABLE', '자료 검색을 잠시 쓸 수 없습니다.')
     except LlmError as e:
-        session.delete()
+        session.discard()
         if e.kind == 'timeout':
             return error(504, 'UPSTREAM_TIMEOUT', '진단을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.')
         logger.warning('diagnose llm error kind=%s', e.kind)
         return error(502, 'UPSTREAM_ERROR', '진단을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.')
     except Exception:       # 어떤 실패든 답 없는 기록이 남아 한도만 줄지 않게 한다
-        session.delete()
+        session.discard()
         logger.exception('diagnose failed')
         raise
     if not usage:           # 근거가 없어 LLM을 부르지 않았다: 한도를 쓰지 않는다
-        session.delete()
+        session.discard()
         return ok({'item': _item_data(item), 'symptom': symptom, **result},
                   {'remaining_today': remaining_today(user)})
     names = ', '.join(c['name'] for c in result['candidates']) or '후보 없음'

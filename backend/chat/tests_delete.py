@@ -11,11 +11,12 @@ from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Sum
-from django.test import TransactionTestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
 from accounts.models import UserProfile
 from chat import service
+from chat.limits import used_today
 from chat.models import ChatMessage, ChatSession
 from chat.tests import ANSWER, EVIDENCE, URL, ChatBase, agent, search, sse
 
@@ -132,6 +133,25 @@ class EraseFlowTests(ChatBase):
         self.assertFalse(ChatMessage.objects.exclude(session=others).exists())
         others.delete()
         self.assertFalse(ChatSession.objects.exists() or ChatMessage.objects.exists())
+
+
+class DiscardTests(TestCase):
+    """임시 대화 정리(discard)는 회원이 지우는 것(erase)과 달리 행까지 없애 한도를 돌려준다"""
+
+    def test_removes_only_that_session_and_is_safe_to_repeat(self):
+        user = User.objects.create_user('farmer', password='pw12345678!')
+        temp, kept = (ChatSession.objects.create(user=user, title=t) for t in ('임시', '남김'))
+        for s in (temp, kept):
+            ChatMessage.objects.create(session=s, role='user', content='질문')
+        self.assertEqual(used_today(user), 2)
+        stale = ChatSession.objects.get(pk=temp.pk)
+        temp.discard()
+        self.assertEqual(used_today(user), 1)
+        stale.discard()   # 다른 요청이 이미 지운 대화
+        self.assertEqual(list(ChatSession.objects.all()), [kept])
+        self.assertEqual(ChatMessage.objects.get().session, kept)
+        kept.erase()
+        self.assertEqual(used_today(user), 1)
 
 
 class EraseConcurrencyTests(TransactionTestCase):
