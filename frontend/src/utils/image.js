@@ -26,7 +26,7 @@ export async function photoToDataUrl(file, max = PHOTO_MAX_SIDE) {
   return canvas.toDataURL('image/jpeg', 0.85)
 }
 
-/** 보낸 사진을 대화 기록용 작은 사진(긴 변 480px)으로 줄인다 (utils/chat.js saveChatPhoto) */
+/** 보낸 사진을 대화 기록용 작은 사진(긴 변 480px)으로 줄인다 (utils/chat.js fillHeldPhoto) */
 export async function thumbnailDataUrl(dataUrl) {
   const blob = await (await fetch(dataUrl)).blob()
   return photoToDataUrl(blob, 480)

@@ -1,12 +1,13 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { fetchChatSession, fetchChatSessions, sendChatMessage } from '@/api/chat'
+import { deleteChatSession, fetchChatSession, fetchChatSessions, sendChatMessage } from '@/api/chat'
 import BaseButton from '@/components/common/BaseButton.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
-  CHAT_MAX_LENGTH, PHOTO_PREFIX, PHOTO_QUESTION, applyChatEvent, failReply, newReply, saveChatPhoto, splitAnswer, toViewMessages,
+  CHAT_MAX_LENGTH, PHOTO_PREFIX, PHOTO_QUESTION, applyChatEvent, dropHeldPhoto, failReply, fillHeldPhoto, holdChatPhoto, nameHeldPhoto,
+  newReply, removeChatPhotos, splitAnswer, toViewMessages,
 } from '@/utils/chat'
 import { formatKstDateTime } from '@/utils/dates'
 import { thumbnailDataUrl, usePhotoAttach } from '@/utils/image'
@@ -16,7 +17,7 @@ import { thumbnailDataUrl, usePhotoAttach } from '@/utils/image'
 // 역할 배지 → 답변 조각 → 인용된 출처 순서로 채운다.
 // 왼쪽(모바일은 접는 목록)에 이전 대화 목록과 새 대화 버튼을 둔다 (REQ-CHT-008).
 // 사진을 붙이면 증상 진단으로 답한다 (REQ-CHT-010). 사진은 서버에 저장되지 않는다. 이전 대화를 다시 열면 이 브라우저에 둔 작은 사본을 보여 주고,
-// 다른 기기이거나 로그아웃했으면 "[사진]" 표시만 보인다 (utils/chat.js saveChatPhoto).
+// 다른 기기이거나 로그아웃했으면 "[사진]" 표시만 보인다 (utils/chat.js holdChatPhoto).
 const MAX_LENGTH = CHAT_MAX_LENGTH
 const auth = useAuthStore()
 const router = useRouter()
@@ -39,8 +40,12 @@ const { photo, loading: photoLoading, dragging, onPick: onPickPhoto, onDrop, onP
 })
 const fileInput = ref(null)
 
+const deletingId = ref(null) // 지우는 중인 대화. 그동안은 질문을 보내지 않는다 (지워지는 대화에 붙지 않게)
+
+const openingId = ref(null) // 불러오는 중인 대화. 그동안도 보내지 않는다 (보고 있던 앞 대화에 붙지 않게)
+
 const canSend = computed(
-  () => !sending.value && !photoLoading.value && (question.value.trim().length > 0 || !!photo.value) && remaining.value !== 0,
+  () => !sending.value && !photoLoading.value && deletingId.value === null && openingId.value === null && (question.value.trim().length > 0 || !!photo.value) && remaining.value !== 0,
 )
 
 let controller = null
@@ -79,6 +84,7 @@ async function send() {
   photo.value = ''
   sending.value = true
   controller = new AbortController()
+  let unsavedPhoto = shown ? holdChatPhoto(sessionId.value, userIndex) : '' // 질문이 저장되기 전까지의 사진 자리
   scrollToBottom()
 
   try {
@@ -90,7 +96,14 @@ async function send() {
           sessionId.value = data.session_id
           setRemaining(data.remaining_today)
           // 서버는 사진을 저장하지 않는다. 대화를 다시 열 때 보이게 작은 사본을 이 브라우저에 둔다
-          if (shown) thumbnailDataUrl(shown).then((small) => saveChatPhoto(data.session_id, userIndex, small)).catch(() => {})
+          // 그사이 대화를 지우거나 로그아웃했으면(다른 탭 포함) 자리가 없어져 넣지 않는다
+          if (unsavedPhoto) {
+            const key = nameHeldPhoto(unsavedPhoto, data.session_id)
+            unsavedPhoto = ''
+            thumbnailDataUrl(shown)
+              .then((small) => fillHeldPhoto(key, small))
+              .catch(() => dropHeldPhoto(key))
+          }
         } else {
           applyChatEvent(reply, name, data)
           // 사진의 작물을 되물었으면 그 사진을 기억해 둔다 → 다음에 작물 이름만 보내면 함께 보낸다
@@ -123,6 +136,7 @@ async function send() {
     }
     failReply(reply, api.message || '답변을 받지 못했습니다. 잠시 후 다시 시도해 주세요.')
   } finally {
+    if (unsavedPhoto) dropHeldPhoto(unsavedPhoto)
     sending.value = false
     controller = null
   }
@@ -132,23 +146,31 @@ async function send() {
 const SESSION_PAGE_SIZE = 20
 const sessions = ref([])
 const sessionsTotal = ref(0)
-const sessionsPage = ref(0)
 const sessionsLoading = ref(false)
 const sessionsError = ref('')
-const openingId = ref(null) // 불러오는 중인 대화
 const listOpen = ref(false) // 모바일에서 목록 펼침
 
+let listSeq = 0 // 새 대화가 목록에 들어올 때마다 1 늘린다. 그 전에 보낸 목록 요청의 응답은 낡은 것이라 다시 받는다
+
+// 목록 요청과 삭제는 서로 겹치지 않게 한다 (한쪽이 끝날 때까지 다른 쪽은 시작하지 않는다)
+// → 삭제 전에 보낸 목록 응답이 늦게 와서 지운 대화나 옛 전체 개수를 되살리는 일이 없다
 async function loadSessions(more = false) {
+  if (sessionsLoading.value || deletingId.value !== null) return
   sessionsLoading.value = true
   sessionsError.value = ''
   try {
-    const page = more ? sessionsPage.value + 1 : 1
-    const { data, meta } = await fetchChatSessions(page, SESSION_PAGE_SIZE)
-    // 더 보기 사이에 새 대화가 앞에 붙었으면 같은 대화가 두 번 올 수 있어 id로 거른다
-    const seen = new Set(more ? sessions.value.map((s) => s.id) : [])
-    sessions.value = [...(more ? sessions.value : []), ...data.filter((s) => !seen.has(s.id))]
-    sessionsTotal.value = meta.total
-    sessionsPage.value = page
+    let seq, res
+    do {
+      seq = listSeq
+      // 받은 개수로 다음 쪽을 정한다 → 대화를 지워 뒤의 대화가 앞당겨져도 건너뛰지 않는다
+      const page = more ? Math.floor(sessions.value.length / SESSION_PAGE_SIZE) + 1 : 1
+      res = await fetchChatSessions(page, SESSION_PAGE_SIZE)
+    } while (seq !== listSeq)
+    // 이미 받은 대화가 다시 올 수 있어 id로 거르고, 서버와 같은 최근 순(id 큰 순)으로 맞춘다
+    const kept = more ? sessions.value : []
+    const seen = new Set(kept.map((s) => s.id))
+    sessions.value = [...kept, ...res.data.filter((s) => !seen.has(s.id))].sort((a, b) => b.id - a.id)
+    sessionsTotal.value = res.meta.total
   } catch {
     sessionsError.value = '이전 대화를 불러오지 못했습니다.'
   } finally {
@@ -169,12 +191,23 @@ onMounted(async () => {
 
 // 새 대화의 첫 질문이 저장되면 목록 맨 위에 넣는다 (서버 제목 = 질문 앞 40자, api.md 2.7)
 function addSessionToList(id, firstQuestion) {
+  listSeq += 1
+  if (sessions.value.some((s) => s.id === id)) return // 목록 응답에 먼저 들어 있었다
   sessions.value.unshift({ id, title: firstQuestion.slice(0, 40), created_at: new Date().toISOString() })
   sessionsTotal.value += 1
 }
 
+let openSeq = 0 // 여러 대화를 빠르게 눌러도 마지막에 누른 대화만 보여 준다
+
+// 불러오는 중이던 대화를 취소한다: 응답이 늦게 와도 보여 주지 않는다
+function cancelOpening() {
+  openSeq += 1
+  openingId.value = null
+}
+
 function newChat() {
   if (sending.value) return
+  cancelOpening()
   askedPhoto = ''
   messages.value = []
   sessionId.value = null
@@ -182,10 +215,10 @@ function newChat() {
   listOpen.value = false
 }
 
-let openSeq = 0 // 여러 대화를 빠르게 눌러도 마지막에 누른 대화만 보여 준다
 async function openSession(id) {
-  if (sending.value) return
+  if (sending.value || deletingId.value !== null) return
   if (id === sessionId.value) {
+    cancelOpening()
     listOpen.value = false
     return
   }
@@ -207,6 +240,37 @@ async function openSession(id) {
   } finally {
     if (mySeq === openSeq) openingId.value = null
   }
+}
+
+async function removeSession(s) {
+  if (sending.value || sessionsLoading.value || deletingId.value !== null) return
+  if (!window.confirm(`'${s.title}' 대화를 삭제할까요? 되돌릴 수 없습니다.`)) return
+  deletingId.value = s.id
+  sessionsError.value = ''
+  let alreadyGone = false // 404 = 다른 탭에서 이미 지운 대화
+  try {
+    await deleteChatSession(s.id)
+  } catch (e) {
+    alreadyGone = e.apiError?.status === 404
+    if (!alreadyGone) {
+      sessionsError.value = '대화를 삭제하지 못했습니다.'
+      return
+    }
+  } finally {
+    deletingId.value = null
+  }
+  removeChatPhotos(s.id)
+  sessions.value = sessions.value.filter((x) => x.id !== s.id)
+  sessionsTotal.value = Math.max(0, sessionsTotal.value - 1)
+  if (openingId.value === s.id) cancelOpening()
+  if (sessionId.value === s.id) { // 보고 있던 대화면 빈 새 대화로
+    askedPhoto = ''
+    messages.value = []
+    sessionId.value = null
+  }
+  // 빈자리를 다음 대화로 채운다. 다른 탭에서 지운 대화였으면 이 목록이 낡은 것이라 처음부터 다시 받는다
+  if (alreadyGone) loadSessions()
+  else if (sessions.value.length < sessionsTotal.value) loadSessions(true)
 }
 
 function onKeydown(e) {
@@ -239,12 +303,12 @@ function onKeydown(e) {
         <LoadingSpinner v-if="sessionsLoading && !sessions.length" size="sm" label="불러오는 중…" />
         <p v-else-if="!sessions.length && !sessionsError" class="empty">아직 대화가 없습니다.</p>
         <ul v-else>
-          <li v-for="s in sessions" :key="s.id">
+          <li v-for="s in sessions" :key="s.id" :class="{ active: s.id === sessionId }">
             <button
               type="button"
-              :class="{ active: s.id === sessionId }"
+              class="s-open"
               :aria-current="s.id === sessionId ? 'true' : undefined"
-              :disabled="sending"
+              :disabled="sending || deletingId !== null"
               @click="openSession(s.id)"
             >
               <span class="s-title">{{ s.title }}</span>
@@ -253,13 +317,23 @@ function onKeydown(e) {
                 {{ formatKstDateTime(s.created_at) }}
               </span>
             </button>
+            <button
+              type="button"
+              class="s-delete"
+              :disabled="sending || sessionsLoading || deletingId !== null"
+              :aria-label="`대화 삭제: ${s.title}`"
+              title="대화 삭제"
+              @click="removeSession(s)"
+            >
+              ✕
+            </button>
           </li>
         </ul>
         <button
           v-if="sessions.length < sessionsTotal"
           type="button"
           class="more"
-          :disabled="sessionsLoading"
+          :disabled="sessionsLoading || deletingId !== null"
           @click="loadSessions(true)"
         >
           더 보기
@@ -412,28 +486,47 @@ function onKeydown(e) {
   flex-direction: column;
   gap: 2px;
 }
+.history-body li {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius);
+}
 .history-body li button {
-  width: 100%;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.s-open {
+  flex: 1;
+  min-width: 0; /* 긴 제목이 삭제 버튼을 밀어내지 않고 …로 줄게 */
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
   color: var(--color-text);
-  font: inherit;
   text-align: left;
-  cursor: pointer;
 }
-.history-body li button:hover:not(:disabled),
-.history-body li button:focus-visible {
-  background: var(--color-background-mute);
-  outline: none;
+.s-delete {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  color: var(--color-text-muted);
 }
-.history-body li button.active {
+.history-body li:hover,
+.history-body li.active {
   background: var(--color-background-mute);
+}
+.history-body li.active .s-open {
   font-weight: 700;
+}
+.history-body li button:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+.s-delete:hover:not(:disabled) {
+  color: var(--color-danger);
 }
 .history-body li button:disabled {
   cursor: not-allowed;

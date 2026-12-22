@@ -9,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import SimpleRateThrottle
 
 from api.responses import error, ok
+from chat.models import ChatSession
 
 from .authentication import CsrfOnlyAuthentication
 from .email_verify import check_code, consume_verified, is_verified, send_code
@@ -146,6 +147,10 @@ def delete_me(request):
         return error(401, 'INVALID_CREDENTIALS', '비밀번호가 맞지 않습니다.')
     # 프로필·관심 품목·알림은 CASCADE로 함께 삭제된다 (DB가 아니라 Django ORM이 처리하므로 ORM으로 지운다)
     with transaction.atomic():
+        # 채팅 요청과 같은 순서(회원 → 대화)로 먼저 잠근다. 잠그지 않으면 ORM이 메시지 → 대화 → 회원 순으로 지워서
+        # 질문·답변 저장이나 대화 삭제와 겹칠 때 교착이 나거나, 그사이 생긴 행 때문에 탈퇴가 실패한다
+        User.objects.select_for_update().filter(pk=user.pk).first()
+        list(ChatSession.objects.select_for_update().filter(user=user).order_by('pk').values_list('pk', flat=True))
         logout(request)
         user.delete()
     return HttpResponse(status=204)

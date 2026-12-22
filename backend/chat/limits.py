@@ -6,7 +6,9 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.utils import timezone
+from rest_framework.exceptions import NotAuthenticated
 
 KST = ZoneInfo('Asia/Seoul')
 
@@ -14,6 +16,13 @@ KST = ZoneInfo('Asia/Seoul')
 def today_start():
     """오늘 0시(한국 시간). DB에는 UTC로 저장돼 있어도 시각 비교는 같다."""
     return datetime.combine(timezone.now().astimezone(KST).date(), time.min, tzinfo=KST)
+
+
+def lock_member(user):
+    """질문을 저장하는 트랜잭션의 첫 줄. 같은 회원의 동시 요청이 한도를 함께 넘지 않게 회원 행을 잠근다.
+    로그인을 확인한 뒤 그사이 탈퇴했으면 401 (없는 회원의 대화를 만들지 않는다)."""
+    if not get_user_model().objects.select_for_update().filter(pk=user.pk).exists():
+        raise NotAuthenticated()
 
 
 def used_today(user):
