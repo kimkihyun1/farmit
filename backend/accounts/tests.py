@@ -329,7 +329,7 @@ class ErrorShapeTests(AccountTestBase):
 
     def test_unexpected_exception_is_500_internal_error(self):
         from unittest import mock
-        with mock.patch('accounts.views.authenticate', side_effect=RuntimeError('boom')), \
+        with mock.patch('accounts.views.check_credentials', side_effect=RuntimeError('boom')), \
                 self.assertLogs('api.exceptions', 'ERROR') as logs:  # 로그가 남는지도 확인하고 출력 잡음도 막는다
             res = self.client.post(LOGIN_URL, {'username': 'farmer01', 'password': 'apple2026'}, format='json')
         self.assertIn('POST /api/auth/login', logs.output[0])

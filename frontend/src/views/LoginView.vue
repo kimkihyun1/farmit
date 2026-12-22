@@ -31,8 +31,8 @@ async function submit() {
     if (code === 'INVALID_CREDENTIALS') {
       // 어느 쪽이 틀렸는지 알려 주지 않는다 (api.md 1.5절)
       formError.value = '아이디 또는 비밀번호가 맞지 않습니다.'
-    } else if (code === 'TOO_MANY_LOGIN_ATTEMPTS') {
-      formError.value = e.apiError.message // 서버 문장: "… 10분 후 다시 시도해 주세요."
+    } else if (code === 'TOO_MANY_LOGIN_ATTEMPTS' || code === 'ACCOUNT_SUSPENDED') {
+      formError.value = e.apiError.message // 서버 문장: "… 10분 후 다시 시도해 주세요." · "이용이 정지된 계정입니다."
     } else {
       errors.value = fieldErrors(e) // 그 밖(5xx·네트워크)은 인터셉터가 토스트를 띄운다
     }

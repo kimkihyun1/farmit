@@ -110,12 +110,14 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | `400` | `INVALID_PARAMETER` | 쿼리 값이 허용 범위 밖 | `unit=year`, `size=500` | 개발 중 버그로 보고 수정 |
 | `401` | `NOT_AUTHENTICATED` | 로그인 안 됨 또는 세션 만료 | 회원 API를 비로그인으로 호출 | 로그인 화면으로 이동 |
 | `401` | `INVALID_CREDENTIALS` | 아이디·비밀번호 불일치 | 로그인 실패 | "아이디 또는 비밀번호가 맞지 않습니다" (어느 쪽이 틀렸는지 알려 주지 않음) |
-| `403` | `CSRF_FAILED` | CSRF 토큰 없음·불일치 | 헤더 누락 | `/api/auth/csrf` 다시 호출 후 재시도 |
+| `403` | `CSRF_FAILED` | CSRF 토큰 없음·불일치 | 헤더 누락 | `/api/auth/csrf` 다시 호출 후 한 번 재시도. 그 사이 로그아웃·재로그인했으면 재시도하지 않는다 |
 | `403` | `FORBIDDEN` | 로그인은 했지만 권한 없음 | 남의 판매 기록 수정 | 안내 문구 |
+| `403` | `ACCOUNT_SUSPENDED` | 이용이 정지된 회원 (비밀번호가 맞을 때만) | 정지된 회원의 로그인 | 안내 문구 |
 | `404` | `NOT_FOUND` | 대상이 없음 | 없는 시장 코드, 지워진 판매 기록 | 안내 문구 또는 오류 화면(SCR-017) |
 | `405` | `METHOD_NOT_ALLOWED` | 그 주소에서 허용하지 않는 HTTP 메서드 | 로그인 주소를 GET으로 호출 | 개발 중 버그로 보고 수정 |
 | `409` | `DUPLICATE_USERNAME` | 이미 있는 아이디 | 회원가입 | 아이디 칸에 표시 |
 | `409` | `CONFLICT` | 이미 처리된 상태와 충돌 | 같은 기록 두 번 저장 | 목록 새로고침 |
+| `409` | `ADMIN_MEMBER` | 관리자·슈퍼유저 계정은 정지·해제할 수 없음 | 관리자를 정지 | 안내 문구 |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | 본문이 JSON이 아님 | `Content-Type`이 `text/plain` | 개발 중 버그로 보고 수정 |
 | `429` | `TOO_MANY_LOGIN_ATTEMPTS` | 로그인 5회 연속 실패 → 10분 잠금 | 로그인 | `retry_after_seconds`만큼 기다리라고 안내 |
 | `429` | `CHAT_DAILY_LIMIT` | 오늘 채팅 질문 20회 초과 (REQ-NFR-008) | 채팅·증상 진단 | "내일 다시 이용" 안내 (SCR-017) |
@@ -244,6 +246,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 
 **오류**
 - `401 INVALID_CREDENTIALS`
+- `403 ACCOUNT_SUSPENDED` — 이용이 정지된 회원(REQ-OPS-004). 비밀번호가 맞을 때만 이 오류고, 틀리면 `401`이다
 - `429 TOO_MANY_LOGIN_ATTEMPTS` — 같은 아이디로 5회 연속 실패 시 10분
 ```json
 {
@@ -354,10 +357,12 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
     "transport_cost_per_km": 1500,
     "storage_cost_per_week": 3000,
     "loss_rate": 0.0,
-    "chat_remaining_today": 20
+    "chat_remaining_today": 20,
+    "is_staff": false
   }
 }
 ```
+- `is_staff`: 관리자인지 (2026-12-22 추가). 화면이 관리자 메뉴를 보일지 정할 때만 쓰고, 권한은 각 API가 확인한다. 가입 응답에는 없다.
 - 앱 시작 시 호출해서 `200`이면 로그인 상태, `401`이면 비로그인으로 판단한다.
 - `interest_markets`: 관심 시장. 시장 선택 상자의 ★나 내 정보(SCR-015)의 관심 시장 고르기로 넣고 빼며 목록 맨 위에 보여 준다 (`docs/screens.md` 1절). 가입 응답(`POST /api/auth/signup`)에는 없다.
 - `chat_remaining_today`: 오늘(한국 시간) 남은 채팅 질문 수 = 하루 한도(20) − 오늘 보낸 질문 수 (REQ-NFR-008). 관리자(Django `is_staff`, 테스트·시연용)는 한도가 없어 `null`이고, 채팅 SSE의 `remaining_today`·증상 진단의 `meta.remaining_today`도 `null`이다.
@@ -1388,6 +1393,70 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 **204**. **오류**: `401`, `403`, `404`
 
 - 신고·금칙어·좋아요·사진 첨부는 하지 않는다 (2026-12-21 범위 결정. 운영은 관리자 삭제로 한다).
+
+---
+
+### 2.13 운영 (관리자 전용)
+
+#### `GET /api/ops/collect-status` — 수집 상태
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 관리자(`is_staff`) | SCR-023 | REQ-OPS-001 |
+
+**200**
+```json
+{
+  "data": {
+    "sources": [
+      { "source": "at_settle", "label": "aT 정산", "status": "fail", "target_date": "2026-12-21",
+        "started_at": "2026-12-22T07:00:03+09:00", "finished_at": "2026-12-22T07:01:10+09:00",
+        "row_count": 0, "last_success_at": "2026-12-21T07:04:00+09:00", "calls_today": 320 }
+    ],
+    "usage": [{ "label": "aT 정산", "used": 320, "limit": 10000 }],
+    "failures": [
+      { "id": 901, "source": "at_settle", "label": "aT 정산", "status": "fail", "target_date": "2026-12-21",
+        "started_at": "2026-12-22T07:00:03+09:00", "finished_at": "2026-12-22T07:01:10+09:00",
+        "row_count": 0, "error_msg": "HttpError: 접속 실패 ..." }
+    ]
+  },
+  "meta": { "as_of": "2026-12-22T14:00:00+09:00", "failure_days": 7, "failure_total": 1 }
+}
+```
+- **마지막·최근의 기준:** 시작이 아니라 **끝난 시각**(`finished_at`, 비어 있으면 `started_at`)이다. 같은 시각이면 `id`가 큰 쪽이 나중이다. 수집기는 끝난 뒤 기록을 한 줄 남기므로, 먼저 시작해 늦게 끝난 실행이 마지막 실행이다. `sources`(`last_success_at` 포함)·`failures`에 똑같이 적용한다
+- `sources`: `collect_log`의 출처마다 마지막 실행 하나. 마지막 실행이 성공이 아닌 출처가 먼저, 그 안에서는 최근 순. `status`: `success` · `partial`(일부 실패) · `fail`. 한 번도 성공하지 않았으면 `last_success_at`은 `null`
+- `usage`: 하루 한도가 확인된 API만(REQ-NFR-009). 오늘은 한국 날짜다. aT 정산은 주산지 계산(`producing_area`)이 쓴 호출도 더한다
+- `failures`: 최근 7일에 끝난 `fail`·`partial` 최신 20건, 전체 수는 `meta.failure_total`. `error_msg`는 비밀 값(API 키·토큰·비밀번호·인증 헤더. `키=값`, JSON(배열·객체 값 포함), URL 인코딩 형태)을 `***`로 가린 뒤 500자까지. 값의 끝이 분명하지 않으면 그 줄의 나머지까지 가린다
+**오류**: `401 NOT_AUTHENTICATED`, `403 FORBIDDEN`(관리자가 아님)
+
+#### `GET /api/ops/members` — 회원 목록
+| 인증 | 화면 | REQ |
+|---|---|---|
+| 관리자(`is_staff`) | SCR-024 | REQ-OPS-003 |
+
+쿼리: `q`(아이디 일부, 대소문자 구분 없음), `status`(`all` 기본 · `active` · `suspended`), `page`·`size`(1.3절). 최근 가입 순.
+
+**200**
+```json
+{
+  "data": [
+    { "id": 12, "username": "farmer01", "email": "fa***@example.com", "sido": "충남", "sigungu": "천안시",
+      "date_joined": "2026-12-01T09:00:00+09:00", "last_login": "2026-12-22T08:10:00+09:00",
+      "is_active": true, "is_admin": false }
+  ],
+  "meta": { "page": 1, "size": 20, "total": 1, "new_days": 7,
+            "summary": { "total": 41, "new": 5, "suspended": 1 } }
+}
+```
+- `email`은 앞 두 글자까지만 보낸다(두 글자 이하면 한 글자 이상 가린다). 등록하지 않았거나 이메일 모양이 아니면 빈 문자열. 로그인한 적이 없으면 `last_login`은 `null`, 프로필이 없는 계정은 `sido`·`sigungu`가 `null`
+- `is_active: false`가 이용 정지다. `is_admin: true`(관리자·슈퍼유저)는 정지할 수 없다
+- `summary`는 검색 조건과 관계없이 전체 회원 기준이다. `total`(목록)은 검색 조건에 맞는 수
+
+**오류**: `400 INVALID_PARAMETER`, `401`, `403`
+
+#### `PATCH /api/ops/members/{id}` — 이용 정지·해제 (관리자, SCR-024, REQ-OPS-004)
+본문 `{ "is_active": false }`(정지) 또는 `true`(해제). **200** `data` = 회원 목록의 한 줄.
+정지하면 로그인해 있던 세션도 다음 요청부터 `401`이다. 글·댓글·기록은 그대로 둔다. 세션을 지우지는 않으므로, 만료 전에 풀면 다시 로그인하지 않아도 된다.
+**오류**: `400 VALIDATION_ERROR`, `401`, `403`, `404`, `409 ADMIN_MEMBER`(관리자·슈퍼유저는 바꿀 수 없음)
 
 ---
 

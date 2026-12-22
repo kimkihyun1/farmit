@@ -214,7 +214,11 @@ async function withdraw() {
               <dd v-else>{{ auth.user.chat_remaining_today }} / {{ CHAT_DAILY_LIMIT }}회</dd>
             </div>
           </dl>
-          <BaseButton @click="logout">로그아웃</BaseButton>
+          <div class="account-actions">
+            <!-- 모바일에는 옆 메뉴가 없어 관리자가 여기로 들어간다 (SCR-023) -->
+            <BaseButton v-if="auth.user.is_staff" :to="{ name: 'ops' }">운영 현황</BaseButton>
+            <BaseButton @click="logout">로그아웃</BaseButton>
+          </div>
         </div>
         <div class="withdraw">
           <p class="msg">탈퇴하면 프로필·관심 품목·판매 기록·알림·채팅 기록이 모두 지워지고 되돌릴 수 없습니다.</p>
@@ -245,6 +249,11 @@ async function withdraw() {
 </template>
 
 <style scoped>
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .mypage {
   max-width: 720px;
   margin: 0 auto;

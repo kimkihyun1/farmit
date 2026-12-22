@@ -351,6 +351,19 @@ sudo ./svc.sh status               # active (running) 이면 됐다. GitHub Runn
 - 레포가 `/home/ubuntu/farmit`이 아니거나 도메인이 다르면 `.github/workflows/deploy.yml`의 `working-directory`·`DEPLOY_URL`을 고친다.
 - Run workflow 버튼은 `deploy.yml`이 기본 브랜치(`master`)에 들어간 뒤부터 보인다.
 
+### 관리자 계정과 운영 현황 화면
+
+팜잇 화면에서 평소처럼 가입한 뒤, 서버에서 그 아이디를 관리자로 바꾼다. 다시 로그인하거나 새로고침하면 "운영 현황"(`/ops`) 메뉴가 보인다.
+
+```bash
+$DC exec backend python manage.py make_admin <아이디>            # 해제는 끝에 --revoke
+```
+
+- 관리자(`is_staff`)가 되면 운영 현황 조회와 함께 이미 있던 권한도 생긴다: 커뮤니티에서 다른 회원의 글·댓글 삭제와 건의사항 답변, 채팅 하루 한도 면제. 믿을 수 있는 계정만 지정한다.
+- 없는 아이디, 비활성 계정, 회원 프로필이 없는 계정은 지정을 거절한다. 비활성 계정의 해제는 된다.
+- 슈퍼유저는 지정·해제 모두 거절한다. `is_staff`만 빼면 Django 관리 화면(`/admin`)에 들어갈 수 없게 되기 때문이다.
+- `createsuperuser`로 만든 계정은 회원 프로필(지역)이 없어 팜잇 로그인이 실패한다. Django 관리 화면(`/admin`)에만 쓴다.
+
 ### 관리 화면 보기 (SSH 터널)
 
 Airflow·Flink·ES·Kibana는 서버의 `127.0.0.1`에만 열려 있다. 내 PC에서 터널을 건 뒤 `http://localhost:8080` 처럼 연다.

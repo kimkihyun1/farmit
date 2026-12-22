@@ -7,6 +7,10 @@ export async function requireAuth(to) {
   if (!to.meta.requiresAuth) return true
   const auth = useAuthStore()
   await auth.init() // 새로고침 직후에는 아직 /users/me 결과가 없으므로 기다린다
-  if (auth.isLoggedIn) return true
+  if (auth.isLoggedIn) {
+    // 관리자 전용 화면(meta.requiresStaff). 실제 권한은 API가 막는다
+    if (to.meta.requiresStaff && !auth.user.is_staff) return { name: 'error', params: { kind: 'staff-only' } }
+    return true
+  }
   return { name: 'error', params: { kind: 'login-required' }, query: { next: to.fullPath } }
 }
