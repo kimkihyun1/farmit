@@ -1,4 +1,5 @@
-from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth.backends import AllowAllUsersModelBackend
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse
@@ -28,6 +29,11 @@ RECOVERY_WINDOW_SECONDS = 3600
 # 로그인 연속 실패 5회 → 10분 잠금 (docs/api.md 2.1). 실패 횟수는 Django 캐시에 둔다.
 MAX_LOGIN_FAILS = 5
 LOCK_SECONDS = 600
+
+# 아이디·비밀번호만 확인하고 정지된 회원도 돌려준다. authenticate()는 정지된 회원을 비밀번호가 틀린 것과 똑같이 None으로
+# 답해서, 구분하려면 비밀번호를 한 번 더 확인해야 하고 그만큼 느려져 정지된 아이디가 드러난다.
+# 비밀번호 확인에만 쓴다. settings에 등록하면 정지된 회원의 세션이 막히지 않는다.
+check_credentials = AllowAllUsersModelBackend().authenticate
 
 
 @api_view(['GET'])
@@ -93,11 +99,13 @@ def login_view(request):
         res['Retry-After'] = str(LOCK_SECONDS)  # docs/api.md 1.5절: 헤더도 같이 보낸다
         return res
 
-    user = authenticate(request, username=username, password=password)
+    user = check_credentials(request, username=username, password=password)
     if user is None:
         # 없는 아이디도 똑같이 센다 (가입된 아이디를 알아내지 못하게)
         cache.set(fail_key, cache.get(fail_key, 0) + 1, LOCK_SECONDS)
         return error(401, 'INVALID_CREDENTIALS', '아이디 또는 비밀번호가 맞지 않습니다.')
+    if not user.is_active:  # 비밀번호가 맞을 때만 정지됐다고 알린다 (REQ-OPS-004)
+        return error(403, 'ACCOUNT_SUSPENDED', '이용이 정지된 계정입니다.')
     cache.delete(fail_key)
     login(request, user)
     return ok(me_data(user))

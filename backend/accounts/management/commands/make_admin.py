@@ -9,6 +9,7 @@ createsuperuser로 만든 계정은 회원 프로필(지역)이 없어 팜잇 �
 """
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 
 class Command(BaseCommand):
@@ -18,9 +19,11 @@ class Command(BaseCommand):
         parser.add_argument('username')
         parser.add_argument('--revoke', action='store_true', help='관리자에서 해제한다')
 
+    @transaction.atomic
     def handle(self, *args, username, revoke, **options):
         users = get_user_model().objects.filter(username=username)
-        user = users.select_related('userprofile').first()
+        # 회원 행을 잠근다: 확인과 저장 사이에 이용 정지(member_views)가 끼어들면 풀 수 없는 '정지된 관리자'가 생긴다
+        user = users.select_for_update().first()
         if user is None:
             raise CommandError(f'가입한 회원이 아닙니다: {username}. 팜잇 화면에서 먼저 가입해 주세요.')
         if user.is_superuser:

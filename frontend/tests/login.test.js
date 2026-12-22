@@ -39,6 +39,32 @@ describe('로그인·로그아웃 (auth 스토어)', () => {
   })
 })
 
+describe('로그인 번호 (session): 늦게 온 이전 로그인의 응답을 가려낸다', () => {
+  const a = { username: 'admin1', is_staff: true }
+  it('다른 계정이 되거나 로그아웃·재로그인하면 바뀌고, 내 정보만 바뀌면 그대로다', async () => {
+    http.post.mockResolvedValue({ data: { data: a } })
+    const auth = useAuthStore()
+    const seen = [auth.session]
+    const changed = () => {
+      const isNew = !seen.includes(auth.session)
+      seen.push(auth.session)
+      return isNew
+    }
+    await auth.login('admin1', 'pw')
+    expect(changed()).toBe(true)
+    auth.setUser({ ...a, sido: '충남' }) // 내 정보 수정
+    expect(changed()).toBe(false)
+    auth.setUser(null) // 세션 만료: 같이 보낸 요청들의 401이 로그인 화면으로 보낼 수 있게 그대로 둔다
+    expect(changed()).toBe(false)
+    await auth.logout()
+    expect(changed()).toBe(true)
+    await auth.login('admin1', 'pw') // 같은 아이디로 다시 로그인
+    expect(changed()).toBe(true)
+    auth.setUser({ username: 'farmer02' }) // 다른 탭에서 계정을 바꾼 것을 내 정보로 알게 됨
+    expect(changed()).toBe(true)
+  })
+})
+
 describe('safeNext: 로그인 뒤 돌아갈 주소', () => {
   it('앱 안 경로는 그대로 쓴다', () => {
     expect(safeNext('/mypage?tab=1')).toBe('/mypage?tab=1')

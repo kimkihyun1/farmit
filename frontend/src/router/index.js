@@ -113,6 +113,12 @@ const router = createRouter({
       meta: { title: '운영 현황', requiresAuth: true, requiresStaff: true },
     },
     {
+      path: '/ops/members', // SCR-024 (관리자 전용)
+      name: 'ops-members',
+      component: () => import('../views/OpsMembersView.vue'),
+      meta: { title: '회원 관리', requiresAuth: true, requiresStaff: true },
+    },
+    {
       // SCR-016 한 화면의 세 탭: terms(이용약관) · privacy(개인정보처리방침) · sources(데이터 출처)
       path: '/policies/:tab(terms|privacy|sources)',
       name: 'policies',

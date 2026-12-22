@@ -11,7 +11,7 @@ import MyPageView from '@/views/MyPageView.vue'
 import OpsView from '@/views/OpsView.vue'
 import { fire, mount } from './helpers/render'
 
-vi.mock('@/api/http', () => ({ default: { get: vi.fn() } }))
+vi.mock('@/api/http', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 // 실제 라우트 설정(router/index.js)을 쓰려고, 브라우저 주소창이 필요한 부분만 메모리 방식으로 바꾼다
 vi.mock('vue-router', async (original) => {
   const m = await original()
@@ -52,6 +52,8 @@ describe('운영 현황 접근 (REQ-OPS-001)', () => {
   it('관리자만 들어가고, 일반 회원은 관리자 전용 안내로 간다', async () => {
     expect((await go({ username: 'admin1', is_staff: true }, '/ops')).at).toBe('ops')
     expect((await go(member, '/ops')).at).toBe('staff-only')
+    expect((await go({ username: 'admin1', is_staff: true }, '/ops/members')).at).toBe('ops-members')
+    expect((await go(member, '/ops/members')).at).toBe('staff-only')
   })
 
   it('일반 회원은 다른 회원 전용 화면에 그대로 들어간다', async () => {
@@ -107,6 +109,7 @@ describe('운영 현황 화면', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/ops', name: 'ops', component: Empty },
+        { path: '/ops/members', name: 'ops-members', component: Empty },
         { path: '/', name: 'dashboard', component: Empty },
         { path: '/error/:kind', name: 'error', component: Empty },
       ],
@@ -174,6 +177,17 @@ describe('운영 현황 화면', () => {
     expect(t.router.currentRoute.value.params.kind).toBe('staff-only')
   })
 
+  it('확인해 보니 아직 관리자면 안내하고, 다음 403에서 다시 확인한다', async () => {
+    const t = await open({ status: body })
+    Object.assign(t.replies, { status: apiError(403, 'FORBIDDEN'), me: { data: admin } })
+    await t.reload()
+    expect(t.root.textContent).toContain('운영 현황을 불러오지 못했습니다.')
+    expect(t.router.currentRoute.value.name).toBe('ops')
+    t.replies.me = { data: { ...admin, is_staff: false } }
+    await t.reload()
+    expect(t.router.currentRoute.value.params.kind).toBe('staff-only')
+  })
+
   it('403을 기다리는 동안 다른 화면으로 갔으면 끌고 가지 않는다', async () => {
     const t = await open({ status: body })
     Object.assign(t.replies, { status: apiError(403, 'FORBIDDEN'), me: { data: { ...admin, is_staff: false } } })
@@ -182,7 +196,30 @@ describe('운영 현황 화면', () => {
     await t.router.push('/')
     await flush()
     expect(t.router.currentRoute.value.name).toBe('dashboard')
-    expect(t.auth.user.is_staff).toBe(false)
+    expect(http.get).not.toHaveBeenCalledWith('/users/me', expect.anything())
+    expect(t.auth.user).toEqual(admin) // 떠난 화면의 응답으로 권한을 바꾸지 않는다. 다시 들어오면 그때 403으로 안내한다
+  })
+
+  // 403 자체가 계정이 바뀐 뒤에 온 경우. 화면이 아직 떠 있어도(이동 중) 지금 계정을 건드리지 않는다
+  it.each([
+    ['로그아웃', null],
+    ['다른 관리자 로그인', { username: 'admin2', is_staff: true }],
+    ['일반 회원 로그인', { username: 'farmer02', is_staff: false }],
+    ['같은 아이디로 다시 로그인', admin],
+  ])('늦게 온 이전 로그인의 403이 지금 계정을 바꾸지 않는다: %s', async (_, now) => {
+    const t = await open({ status: body })
+    let fail
+    http.get.mockImplementation((url) =>
+      url === '/users/me' ? Promise.reject(new Error('Network Error')) : new Promise((_, reject) => (fail = reject)))
+    http.post.mockResolvedValue({ data: { data: now } })
+    await t.reload()
+    await t.auth.logout()
+    if (now) await t.auth.login(now.username, 'pw')
+    fail(apiError(403, 'FORBIDDEN'))
+    await flush()
+    expect(t.auth.user).toEqual(now)
+    expect(t.router.currentRoute.value.name).toBe('ops')
+    expect(http.get).not.toHaveBeenCalledWith('/users/me', expect.anything())
   })
 
   // 403 뒤의 내 정보 조회가 늦게 끝나는 사이에 로그아웃하거나 다른 계정으로 로그인한 경우

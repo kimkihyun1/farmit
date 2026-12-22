@@ -27,11 +27,16 @@ export function fieldErrors(err) {
  * @param {object} hooks
  * @param {() => void} hooks.onUnauthenticated 401 NOT_AUTHENTICATED일 때 (로그인 화면으로 보내기)
  * @param {(message: string) => void} hooks.notify 토스트 띄우기
+ * @param {() => number} hooks.session 지금 로그인 번호 (stores/auth.js)
  *
  * 요청 config 옵션:
  * - skipAuthRedirect: true → 401이어도 로그인 화면으로 보내지 않는다 (앱 시작 때 GET /users/me처럼 비로그인이 정상인 호출)
  */
-export function setupInterceptors(http, { onUnauthenticated, notify }) {
+export function setupInterceptors(http, { onUnauthenticated, notify, session }) {
+  http.interceptors.request.use((config) => {
+    config._session ??= session() // 재시도는 처음 보낸 때의 번호를 그대로 쓴다
+    return config
+  })
   http.interceptors.response.use(
     (res) => res,
     async (err) => {
@@ -39,15 +44,20 @@ export function setupInterceptors(http, { onUnauthenticated, notify }) {
       err.apiError = api // 화면은 err.apiError.code로 분기한다 (message 문구로 분기하지 않는다)
       const config = err.config ?? {}
 
+      // 요청한 뒤 로그아웃했거나 다시 로그인했으면 true. 기다리는 동안에도 바뀔 수 있어 쓸 때마다 확인한다
+      const isStale = () => config._session !== session()
+
       // 403 CSRF_FAILED: 토큰을 새로 받고 원래 요청을 한 번만 다시 보낸다. 두 번째도 실패하면 그대로 넘긴다.
-      if (api.status === 403 && api.code === 'CSRF_FAILED' && !config._csrfRetried) {
+      // 다시 보내는 요청에는 지금 로그인한 계정의 쿠키가 붙는다. 이전 계정이 시킨 일을 새 계정으로 하지 않게, 계정이 바뀌었으면 보내지 않는다.
+      if (api.status === 403 && api.code === 'CSRF_FAILED' && !config._csrfRetried && !isStale()) {
         config._csrfRetried = true
         await http.get('/auth/csrf')
-        return http(config) // axios가 보내기 직전에 쿠키를 다시 읽어 새 X-CSRFToken을 붙인다
+        if (!isStale()) return http(config) // axios가 보내기 직전에 쿠키를 다시 읽어 새 X-CSRFToken을 붙인다
       }
 
       // 401 NOT_AUTHENTICATED: 로그인 화면으로. 로그인 실패(INVALID_CREDENTIALS)는 화면이 직접 처리한다.
-      if (api.status === 401 && api.code === 'NOT_AUTHENTICATED' && !config.skipAuthRedirect) {
+      // 로그아웃했거나 다시 로그인한 뒤에 온 이전 요청의 401이면 지금 로그인과 관계없으므로 무시한다.
+      if (api.status === 401 && api.code === 'NOT_AUTHENTICATED' && !config.skipAuthRedirect && !isStale()) {
         onUnauthenticated()
       }
 

@@ -27,6 +27,7 @@ setupInterceptors(http, {
     }
   },
   notify: toast.show,
+  session: () => auth.session,
 })
 useThemeStore() // 화면 모드 적용 + 운영체제 설정 변화 따라가기
 auth.init() // CSRF 쿠키 → 내 정보. 회원 전용 화면의 가드는 이 결과를 기다린다

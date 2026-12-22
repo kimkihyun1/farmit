@@ -1,58 +1,38 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
 import { fetchCollectStatus } from '@/api/ops'
 import BaseButton from '@/components/common/BaseButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import { useAuthStore } from '@/stores/auth'
+import OpsTabs from '@/components/ops/OpsTabs.vue'
+import { useStaffOnly } from '@/components/ops/useStaffOnly'
 import { formatKstDateTime } from '@/utils/dates'
 import { isUsageHigh, runStatus, usagePercent } from '@/utils/ops'
 
 // SCR-023 운영 현황 (REQ-OPS-001, docs/api.md 2.13). 관리자 전용이고 보기만 한다.
 // 라우터 가드가 일반 회원을 막지만, 실제 권한은 API가 확인한다(403).
-const auth = useAuthStore()
-const router = useRouter()
 const data = ref(null)
 const meta = ref(null)
 const loading = ref(false)
 const errorMessage = ref('')
 const problems = computed(() => data.value.sources.filter((s) => s.status !== 'success').length)
 
-let left = false // 응답을 기다리는 동안 다른 화면으로 갔으면 안내 화면으로 끌고 가지 않는다
-onBeforeUnmount(() => (left = true))
-
-// 관리자에서 해제됨(403): 내 정보를 다시 받아 관리자 메뉴를 없애고 안내 화면으로 보낸다. 보냈으면 true
-async function leaveAsMember() {
-  const me = auth.user
-  try {
-    await auth.fetchMe()
-  } catch {
-    // 내 정보를 못 받아도 서버가 관리자가 아니라고 했으므로 메뉴는 없앤다 (그 사이 계정이 바뀌지 않았을 때만)
-    if (me && auth.user === me) auth.setUser({ ...me, is_staff: false })
-  }
-  // 그 사이 로그아웃했거나 계정이 바뀌었으면 보내지 않는다. 로그인 화면으로 옮기는 중일 수 있다 (화면 파일을 받는 동안은 left가 아직 false다)
-  const now = auth.user
-  if (left || !now || now.username !== me?.username || now.is_staff) return false
-  router.replace({ name: 'error', params: { kind: 'staff-only' } })
-  return true
-}
+const { track, handleDenied } = useStaffOnly(() => {
+  data.value = null
+  meta.value = null
+})
 
 async function load() {
   loading.value = true
   errorMessage.value = ''
+  const isCurrent = track()
   try {
     const res = await fetchCollectStatus()
+    if (!isCurrent()) return
     data.value = res.data
     meta.value = res.meta
   } catch (e) {
-    const { status, code } = e.apiError ?? {}
-    if (status === 401 || status === 403) {
-      // 더는 볼 권한이 없으므로 앞서 받은 운영 정보도 지운다. 401은 인터셉터가 로그인 화면으로 보낸다
-      data.value = null
-      meta.value = null
-    }
-    if (code === 'FORBIDDEN' && (await leaveAsMember())) return
+    if (!isCurrent() || (await handleDenied(e, isCurrent))) return
     // 네트워크 오류·5xx면 앞서 받은 값은 남기고 안내만 띄운다 (기준 시각이 같이 보인다)
     errorMessage.value =
       e.apiError?.status < 500 && e.apiError?.message ? e.apiError.message : '운영 현황을 불러오지 못했습니다.'
@@ -66,6 +46,7 @@ onMounted(load)
 
 <template>
   <section class="ops">
+    <OpsTabs />
     <header class="page-head">
       <div>
         <h1 class="page-title">운영 현황</h1>
