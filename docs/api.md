@@ -404,7 +404,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 { "password": "apple2026!" }
 ```
 
-**204** — 계정과 개인 데이터(프로필, 관심 품목, 관심 시장, 판매 기록, 알림, 채팅)를 모두 삭제하고 세션 종료
+**204** — 계정과 개인 데이터(프로필, 관심 품목, 관심 시장, 판매 기록, 알림, 채팅)를 모두 삭제하고 세션 종료. 채팅 요청과 겹치면 먼저 시작한 쪽이 끝난 뒤 처리한다 (잠그는 순서는 회원 → 대화). 뒤에 온 질문은 `401`, 답변을 만드는 중이던 스트림은 `error`(`NOT_FOUND`)로 끝나고 아무것도 저장하지 않는다
 
 **오류**: `401 INVALID_CREDENTIALS`(비밀번호 불일치)
 
@@ -967,7 +967,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | `reset` (드물게) | `{}` | 지금까지 `delta`로 보낸 글을 버린다. 화면은 그린 글을 지우고 다음 `delta`부터 새로 그린다. 에이전트가 글을 쓰다가 도구를 한 번 더 부른 경우에 온다 (그 글은 최종 답변에 들어가지 않는다) |
 | `sources` | `{"sources": [{"n": 1, "title": "사과 탄저병 (병)", "source_label": "농촌진흥청 ...", "url": "", "source_type": "ncpms_pest"}]}` | 답변에 **인용된** 근거만 (REQ-CHT-003). 안내 문구는 `[]` |
 | `done` | 아래 | 최종 답변. 화면은 delta로 그린 글을 `answer`로 바꿔 쓴다 (면책 문구 포함) |
-| `error` | `{"code": "UPSTREAM_ERROR"\|"UPSTREAM_TIMEOUT"\|"SERVICE_UNAVAILABLE"\|"INTERNAL_ERROR", "message": "..."}` | 스트림 도중 실패 (LLM·검색 저장소·서버 오류). 질문은 이미 저장돼 한도에 들어간다 |
+| `error` | `{"code": "UPSTREAM_ERROR"\|"UPSTREAM_TIMEOUT"\|"SERVICE_UNAVAILABLE"\|"NOT_FOUND"\|"INTERNAL_ERROR", "message": "..."}` | 스트림 도중 실패 (LLM·검색 저장소·서버 오류, `NOT_FOUND`는 답변을 만드는 사이 탈퇴). 질문은 이미 저장돼 한도에 들어간다 |
 
 `done`의 data:
 ```json
@@ -1024,7 +1024,13 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 **오류**: `400 INVALID_PARAMETER`(page·size 범위), `401`
 
 #### `GET /api/chat/sessions/{id}` — 대화 내용
-**200** `data` = `{id, title, created_at, messages: [{id, role("user"·"assistant"), content, intent, intent_label, sources, created_at}]}` (오래된 순). **오류**: `401`, `404`(없는·남의 대화)
+**200** `data` = `{id, title, created_at, messages: [{id, role("user"·"assistant"), content, intent, intent_label, sources, created_at}]}` (오래된 순). **오류**: `401`, `404`(없는·남의·지운 대화)
+
+#### `DELETE /api/chat/sessions/{id}` — 대화 삭제
+**204** (본문 없음). 되돌릴 수 없다. 제목·질문·답변·출처는 바로 비우고, 목록·내용·이어 묻기에서 없는 대화(`404`)가 된다.
+행은 글 없이 남겨 오늘 질문 수(REQ-NFR-008)와 토큰 기록을 유지한다. 그래서 지워도 남은 질문 수는 늘지 않는다. 남는 값은 `role`·`intent`·토큰·`latency_ms`·시각이다.
+질문 보내기와 겹치면 먼저 대화 행을 잠근 쪽이 먼저 끝난다: 삭제가 먼저면 질문은 저장되지 않고 `404`(한도도 쓰지 않는다), 질문이 먼저면 그 질문까지 비운다. 답변을 만드는 중에 지우면 스트림은 끝까지 오지만 글은 저장하지 않는다. 동시에 두 번 지우면 하나만 `204`, 나머지는 `404`이다.
+서버 캐시는 지우지 않는다(각각 최대 24시간): 같은 질문 캐시(회원 여럿이 함께 쓴다. 답변·출처만 있고 회원·질문 원문은 없다)와 할 일 설명 캐시(2.11, 할 일마다 따로). **오류**: `401`, `403 CSRF_FAILED`, `404`(없는·남의·이미 지운 대화)
 
 ---
 
@@ -1397,6 +1403,7 @@ Django 세션을 쓴다. 로그인하면 서버가 쿠키를 내려 주고, 이�
 | POST | `/api/chat/messages` | 회원 | **(2.7에 상세)** 질문 보내기 → 스트리밍 응답(SSE: 진행 상태 → 답변 → 출처) | SCR-011 | REQ-CHT-001~007 | 4 |
 | GET | `/api/chat/sessions` | 회원 | **(2.7에 상세)** 이전 대화 목록 | SCR-011 | REQ-CHT-008 | 4 |
 | GET | `/api/chat/sessions/{id}` | 회원 | **(2.7에 상세)** 대화 내용 | SCR-011 | REQ-CHT-008 | 4 |
+| DELETE | `/api/chat/sessions/{id}` | 회원 | **(2.7에 상세)** 대화 삭제 | SCR-011 | REQ-CHT-008 | 4 |
 | GET | `/api/farming/monthly` | 전체 | **(2.8에 상세)** 이번 달 할 일 (item_id, month) | SCR-003, 012 | REQ-RAG-002 | 4 |
 | GET | `/api/farming/calendar` | 전체 | **(2.8에 상세)** 연간 작업 일정 | SCR-012 | REQ-RAG-003 | 4 |
 | GET | `/api/farming/summary` | 전체 | **(2.8에 상세)** 품목 요약 | SCR-012 | REQ-RAG-006 | 4 |

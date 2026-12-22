@@ -5,7 +5,6 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch
@@ -17,7 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.responses import error, ok
-from chat.limits import over_limit, remaining_today, seconds_to_midnight
+from chat.limits import lock_member, over_limit, remaining_today, seconds_to_midnight
 from chat.models import ChatMessage, ChatSession
 from chat.prompts import DISCLAIMER
 from codes.models import Item
@@ -299,7 +298,7 @@ def todo_explain(request, todo_id):
     if hit:
         return ok({**hit, 'cached': True}, {'remaining_today': remaining_today(user)})
     with transaction.atomic():
-        get_user_model().objects.select_for_update().filter(pk=user.pk).first()   # 동시 요청이 한도를 함께 넘지 않게
+        lock_member(user)
         if over_limit(user):
             wait = seconds_to_midnight()
             res = error(429, 'CHAT_DAILY_LIMIT', f'오늘 질문 {settings.LLM_DAILY_LIMIT}회를 모두 썼습니다. 내일 다시 이용해 주세요.',
@@ -312,22 +311,22 @@ def todo_explain(request, todo_id):
     try:
         result, usage = ex.explain(todo)
     except StoreUnavailable:
-        session.delete()
+        session.discard()
         return error(503, 'SERVICE_UNAVAILABLE', '자료 검색을 잠시 쓸 수 없습니다.')
     except LlmError as e:
-        session.delete()
+        session.discard()
         if e.kind == 'timeout':
             return error(504, 'UPSTREAM_TIMEOUT', '설명을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.')
         logger.warning('explain llm error kind=%s', e.kind)
         return error(502, 'UPSTREAM_ERROR', '설명을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.')
     except Exception:       # 어떤 실패든 답 없는 기록이 남아 한도만 줄지 않게 한다
-        session.delete()
+        session.discard()
         raise
     if not usage:           # 자료가 없어 LLM을 부르지 않았다: 한도를 쓰지 않는다
-        session.delete()
+        session.discard()
         return ok({**result, 'cached': False}, {'remaining_today': remaining_today(user)})
-    ChatMessage.objects.create(
-        session=session, role='assistant', content=result['explanation'] or result['message'], intent='재배',
+    session.add_answer(
+        content=result['explanation'] or result['message'], intent='재배',
         sources=result['sources'], input_tokens=sum(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens for r in usage),
         output_tokens=sum(r.output_tokens for r in usage), latency_ms=sum(r.latency_ms for r in usage))
     if result['explanation']:

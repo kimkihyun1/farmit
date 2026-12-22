@@ -242,6 +242,41 @@ class ExplainApiTest(ExplainBase):
         self.assertEqual(again['data']['explanation'], body['data']['explanation'])
         self.assertEqual((called.call_count, self.used()), (1, 1))
 
+    def test_설명이_없으면_안내_문장을_기록한다(self):
+        self.llm({'steps': ''})
+        body = self.client.post(self.url).json()
+        self.assertIsNone(body['data']['explanation'])
+        answer = ChatMessage.objects.get(session__user=self.user, role='assistant')
+        self.assertEqual((answer.content, answer.intent, answer.sources), (body['data']['message'], '재배', []))
+
+    def test_설명을_만드는_사이_대화를_지우면_사용량만_남긴다(self):
+        def erase_then_answer(*args, **kwargs):
+            ChatSession.objects.get(user=self.user).erase()
+            return {'relevant': [1], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1]'}, [result('{}')]
+        self.llm(None).side_effect = erase_then_answer
+        body = self.client.post(self.url).json()
+        self.assertEqual((body['data']['explanation'], body['meta']['remaining_today']), ('1. 도장지를 먼저 자릅니다.[근거 1]', 1))
+        messages = ChatMessage.objects.filter(session__user=self.user).order_by('id')
+        self.assertEqual([(m.content, m.sources) for m in messages], [('', []), ('', [])])
+        self.assertEqual((messages[1].input_tokens, messages[1].output_tokens), (150, 40))
+
+    def test_설명을_만드는_사이_탈퇴하면_기록하지_않는다(self):
+        def withdraw_then_answer(*args, **kwargs):
+            type(self.user).objects.filter(pk=self.user.pk).delete()
+            return {'relevant': [1], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1]'}, [result('{}')]
+        self.llm(None).side_effect = withdraw_then_answer
+        self.assertEqual(self.client.post(self.url).status_code, 200)
+        self.assertFalse(ChatSession.objects.exists() or ChatMessage.objects.exists())
+
+    def test_대화를_지워도_할_일_설명은_다시_볼_수_있다(self):
+        """설명 캐시(하루)는 할 일에 딸린 것이라 채팅 대화를 지워도 남고, 다시 볼 때 한도를 쓰지 않는다"""
+        called = self.llm({'relevant': [1], 'steps': '1. 도장지를 먼저 자릅니다.[근거 1]'})
+        self.client.post(self.url)
+        ChatSession.objects.get(user=self.user).erase()
+        again = self.client.post(self.url).json()
+        self.assertEqual((again['data']['cached'], again['meta']['remaining_today']), (True, 1))
+        self.assertEqual(called.call_count, 1)
+
     def test_자료가_없거나_실패하면_한도를_돌려준다(self):
         self.search.return_value = []
         res = self.client.post(self.url)

@@ -544,6 +544,44 @@ class HistoryTests(ChatBase):
     def test_bad_page_params(self):
         self.assertEqual(self.client.get('/api/chat/sessions?size=500').status_code, 400)
 
+    def test_delete_session_erases_text_but_keeps_quota_and_tokens(self):
+        """지운 대화는 안 보이고 글도 남지 않지만, 오늘 질문 수와 토큰 기록은 그대로다 (REQ-NFR-008)"""
+        self.use([search()], ANSWER)
+        sid = dict(sse(self.ask('사과 열매 반점이 생겼어요')))['done']['session_id']
+        before = self.client.get('/api/users/me').json()['data']['chat_remaining_today']
+        tokens = ChatMessage.objects.get(session=sid, role='assistant').input_tokens
+        url = f'/api/chat/sessions/{sid}'
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(self.client.get('/api/chat/sessions').json()['meta']['total'], 0)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.assertEqual(self.ask('이어서', session_id=sid).status_code, 404)
+        self.assertEqual(self.client.get('/api/users/me').json()['data']['chat_remaining_today'], before)
+        self.assertEqual(ChatSession.objects.get(pk=sid).title, '')
+        self.assertEqual([(m.content, m.sources) for m in ChatMessage.objects.filter(session=sid)], [('', []), ('', [])])
+        self.assertEqual(ChatMessage.objects.get(session=sid, role='assistant').input_tokens, tokens)
+
+    def test_answer_finished_after_delete_is_not_stored(self):
+        s = ChatSession.objects.create(user=self.user, title='t')
+        ChatSession.objects.get(pk=s.pk).erase()   # 다른 탭에서 지움
+        m = s.add_answer(content='답', sources=[{'n': 1}], input_tokens=7)
+        m.refresh_from_db()
+        self.assertEqual((m.content, m.sources, m.input_tokens), ('', [], 7))
+
+    def test_cannot_delete_others_session(self):
+        s = ChatSession.objects.create(user=self.other, title='남의 대화')
+        self.assertEqual(self.client.delete(f'/api/chat/sessions/{s.id}').status_code, 404)
+        s.refresh_from_db()
+        self.assertEqual((s.title, s.deleted_at), ('남의 대화', None))
+
+    def test_delete_requires_login_and_csrf(self):
+        s = ChatSession.objects.create(user=self.user, title='t')
+        url = f'/api/chat/sessions/{s.id}'
+        self.assertEqual(APIClient().delete(url).status_code, 401)
+        c = APIClient(enforce_csrf_checks=True)
+        c.force_login(self.user)
+        self.assertEqual(c.delete(url).status_code, 403)
+
     def test_user_delete_cascades_chat(self):
         ChatSession.objects.create(user=self.user, title='t')
         self.user.delete()
