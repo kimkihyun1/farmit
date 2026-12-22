@@ -4,26 +4,26 @@ import { RouterLink } from 'vue-router'
 import { fetchAlerts, fetchCases } from '@/api/alerts'
 import { fetchMonthlyTasks, fetchWeeklyFarmInfo } from '@/api/farming'
 import http from '@/api/http'
-import { fetchForecasts, fetchRealtimePrices } from '@/api/prices'
+import { fetchForecasts } from '@/api/prices'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ItemSelect from '@/components/common/ItemSelect.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import MarketPricePanel from '@/components/home/MarketPricePanel.vue'
 import NowWeather from '@/components/home/NowWeather.vue'
 import TodayTodos from '@/components/home/TodayTodos.vue'
 import SellNowTrial from '@/components/recommend/SellNowTrial.vue'
 import { useAlertStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
 import { useCurrentItemStore } from '@/stores/currentItem'
-import { BRIEFING_EMPTY_TEXT, buildBriefing, weeklyChange } from '@/utils/briefing'
+import { BRIEFING_EMPTY_TEXT, buildBriefing } from '@/utils/briefing'
 import { addDays, formatKstDateTime, mondayOf, todayKst } from '@/utils/dates'
 import { CASE_TYPES, alertTypeLabel, caseTypeLabel, formatPct, regionText } from '@/utils/alerts'
-import { formatWon, priceChange, summarizeForecast, summarizeRealtime, summarizeMonthly } from '@/utils/dashboard'
+import { formatWon, summarizeForecast, summarizeMonthly } from '@/utils/dashboard'
 import { summarizeWeeklyFarm, weeklyPeriodText } from '@/utils/farming'
-import { realtimeState, realtimeStatusText } from '@/utils/realtime'
 
 // SCR-003 대시보드 (docs/screens.md).
-// ① 관심 품목 오늘 경매가: 고른 품목의 시장별 평균가와 마지막 수집 시각 (K33, REQ-PRC-004, GET /api/prices/realtime)
+// ① 도매시장 가격 지도: 고른 품목의 실시간 경매가·날짜별 정산가를 시장 위치에 표시 (REQ-PRC-003·004, MarketPricePanel)
 // ② 이번 주 예측: 고른 품목의 이번 주 예측가 상위 3개 시장·80% 구간·명절 주의 (K33, REQ-PRD-001·003, GET /api/forecasts)
 // ③ 안 읽은 알림 3개 (K20, REQ-ALT-003, GET /api/alerts?unread=true&size=3)
 // ④ 이번 달 할 일: 고른 품목의 이번 달 시작·계속 농작업과 주의 시기 (K33, REQ-RAG-002, GET /api/farming/monthly)
@@ -94,31 +94,6 @@ async function loadCases() {
   }
 }
 
-// 오늘 경매가. 503 DATA_NOT_READY(오늘 수집 전)는 오류가 아니라 안내로 보여 준다 (PriceRealtimeCard와 같은 방식)
-const realtimeRows = ref([])
-const collectedAt = ref(null)
-const realtimeLoading = ref(false)
-const realtimeNotReady = ref('')
-const realtimeError = ref(false)
-
-async function loadRealtime() {
-  if (!item.value) return
-  realtimeLoading.value = true
-  realtimeNotReady.value = ''
-  realtimeError.value = false
-  try {
-    const res = await fetchRealtimePrices(item.value.item_id)
-    realtimeRows.value = res.data
-    collectedAt.value = res.meta.collected_at
-  } catch (e) {
-    realtimeRows.value = []
-    if (e.apiError?.code === 'DATA_NOT_READY') realtimeNotReady.value = e.apiError.message
-    else realtimeError.value = true
-  } finally {
-    realtimeLoading.value = false
-  }
-}
-
 // 이번 달 할 일. 월은 서버가 한국 시간 오늘로 정한다 (month 생략)
 const monthly = ref(null) // { data, meta }
 const monthlyLoading = ref(false)
@@ -185,20 +160,34 @@ const forecastSummary = computed(() => summarizeForecast(forecast.value?.data))
 
 // 오늘의 한 줄 브리핑 (K45). 시세는 기준 시장(market.is_reference, 가격 화면과 같은 규칙)의 주간 확정 평균가로 비교한다
 const refMarket = ref(null)
-const collectMarkets = ref([]) // 수집 대상 시장 목록 (오늘 경매가 카드가 내 시도의 시장을 고를 때도 쓴다)
+const collectMarkets = ref([]) // 수집 대상 시장 목록 (도매시장 가격 지도의 위치)
+const marketsStatus = ref('loading') // 'loading' | 'ready' | 'failed'. 지도가 위치 조회 실패를 안내한다
+let marketsRequest = null // 브리핑과 지도가 함께 쓴다. 한 번 받으면 다시 부르지 않고, 실패하면 다음에 다시 부른다
 const weekly = ref(null)
 const weeklyLoading = ref(false)
+
+function loadMarkets() {
+  marketsRequest ??= fetchMarkets().catch((e) => {
+    marketsRequest = null
+    marketsStatus.value = 'failed'
+    throw e
+  })
+  return marketsRequest
+}
+async function fetchMarkets() {
+  marketsStatus.value = 'loading'
+  const markets = (await http.get('/markets')).data.data
+  collectMarkets.value = markets
+  refMarket.value = markets.find((m) => m.is_reference) ?? markets[0] ?? null
+  marketsStatus.value = 'ready'
+}
 
 async function loadWeekly() {
   if (!item.value) return
   weeklyLoading.value = true
   weekly.value = null
   try {
-    if (!refMarket.value) {
-      const markets = (await http.get('/markets')).data.data
-      collectMarkets.value = markets
-      refMarket.value = markets.find((m) => m.is_reference) ?? markets[0] ?? null
-    }
+    await loadMarkets()
     if (refMarket.value) {
       // 지지난주 월요일부터 어제까지: 월요일(이번 주 정산 없음)에도 비교할 두 주가 들어온다
       const params = {
@@ -210,7 +199,7 @@ async function loadWeekly() {
       weekly.value = (await http.get('/prices/daily', { params })).data.data
     }
   } catch {
-    // 실패하면 브리핑에서 시세 조각만 빠진다 (5xx 토스트는 인터셉터가 띄운다)
+    // 실패하면 브리핑에서 시세 조각만 빠진다. 시장 목록 실패는 지도가 따로 안내한다 (5xx 토스트는 인터셉터가 띄운다)
   } finally {
     weeklyLoading.value = false
   }
@@ -233,7 +222,6 @@ const briefing = computed(() =>
 
 function loadItemCards() {
   loadWeekly()
-  loadRealtime()
   loadForecast()
   loadMonthly()
   loadFarmWeek()
@@ -267,78 +255,8 @@ const todayLabel = new Intl.DateTimeFormat('ko-KR', {
   weekday: 'long',
 }).format(new Date())
 
-// 오늘 경매가 카드: 한 시장을 크게, 다음 3곳을 작은 칸으로. 나머지는 가격 화면에서 본다.
-// 크게 보여 줄 시장은 회원의 관심 시장(★) → 회원과 같은 시도의 시장 → 거래량 1위 (비회원은 거래량 1위)
-const realtime = computed(() =>
-  summarizeRealtime(realtimeRows.value, 4, {
-    interestMarketIds: (auth.user?.interest_markets ?? []).map((m) => m.market_id),
-    localMarketIds: auth.user?.sido
-      ? collectMarkets.value.filter((m) => m.sido === auth.user.sido).map((m) => m.market_id)
-      : [],
-  }),
-)
-const LEAD_REASON = { interest: '내 관심 시장', local: '내 지역 시장', volume: '거래량 1위' }
-const leadRow = computed(() => realtime.value.rows[0] ?? null)
-const otherRows = computed(() => realtime.value.rows.slice(1))
-// 거래가 있는 시장 수 (카드에 보인 곳 + 못 넣은 곳). "N곳 모두 보기" 링크에 쓴다
-const tradedCount = computed(() => realtime.value.rows.length + realtime.value.hidden)
-// 경매 중인 시장이 하나라도 있을 때만 나머지 칸을 흐리게 한다 (오후에 모두 끝났으면 전부 흐려지지 않게)
-const anyActive = computed(() => realtime.value.rows.some((r) => realtimeState(r) === 'active'))
-const formatKg = (v) => `${Math.round(v ?? 0).toLocaleString('ko-KR')}kg`
-
 // 변화율 색. 오르면 빨강, 내리면 파랑 (국내 가격 표시 관례)
 const trendClass = (v) => (v == null || Number(v) === 0 ? '' : Number(v) > 0 ? 'up' : 'down')
-
-// 직전 거래일 확정가 대비 등락 문구. 견줄 값이 없으면 null
-function changeOf(row) {
-  const c = priceChange(row)
-  if (!c) return null
-  const diff = Math.round(c.diff)
-  const pct = `${c.pct > 0 ? '+' : ''}${c.pct.toFixed(1)}%`
-  const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : ''
-  return {
-    cls: trendClass(diff),
-    text: arrow ? `${arrow} ${Math.abs(diff).toLocaleString('ko-KR')}원 (${pct})` : '변동 없음',
-    short: arrow ? `${arrow} ${pct}` : '변동 없음',
-    date: `${Number(row.prev_trade_date.slice(5, 7))}/${Number(row.prev_trade_date.slice(8, 10))}`,
-  }
-}
-const leadChange = computed(() => (leadRow.value ? changeOf(leadRow.value) : null))
-
-// 숫자 줄 ①: 보여 줄 경매가가 있을 때만 (불러오는 중·수집 전·오류면 타일이 안내 문구를 보여 준다)
-const showLead = computed(
-  () => !!item.value && !realtimeLoading.value && !realtimeNotReady.value && !realtimeError.value && !!leadRow.value,
-)
-
-// 숫자 줄 ②: 이번 주 예측가가 가장 높은 시장. 없으면 타일이 이유를 한 줄로 보여 준다
-const forecastLead = computed(() =>
-  !forecastLoading.value && forecast.value?.meta.forecast_available ? (forecastSummary.value.top[0] ?? null) : null,
-)
-const forecastTileText = computed(() => {
-  if (!item.value) return noItemText
-  if (forecastNotReady.value) return forecastNotReady.value
-  if (forecastError.value) return '가격 예측을 불러오지 못했습니다.'
-  if (forecast.value && !forecast.value.meta.forecast_available) {
-    return forecast.value.meta.message || `${item.value.name}은(는) 아직 가격 예측을 제공하지 않습니다.`
-  }
-  return '이번 주 예측이 없습니다.'
-})
-
-// 숫자 줄 ③: 기준 시장의 주간 확정 평균가와 앞 주 대비 변화 (브리핑의 시세 조각과 같은 계산)
-const weekTile = computed(() => {
-  const change = weeklyLoading.value ? null : weeklyChange(weekly.value, todayKst())
-  if (!change) return null
-  const latest = weekly.value
-    .filter((r) => r.avg_price != null)
-    .sort((a, b) => a.period.localeCompare(b.period))
-    .at(-1)
-  return {
-    price: latest.avg_price,
-    pct: change.pct,
-    label: change.latestIsThisWeek ? '이번 주 평균가' : '지난주 평균가',
-    base: change.latestIsThisWeek ? '지난주' : '그 전주',
-  }
-})
 
 // 바로 하기: 회원은 회원 전용 화면으로, 비회원은 가입 없이 볼 수 있는 화면과 가입으로
 const quickActions = computed(() => {
@@ -411,113 +329,14 @@ const quickActions = computed(() => {
     <!-- 내 농사 오늘 할 일: 에이전트가 만든 할 일과 체크 (REQ-AGT-003·004, 회원만) -->
     <TodayTodos v-if="!isGuest" />
 
-    <!-- 핵심 숫자 줄: 오늘 경매가 · 이번 주 예측 · 주간 평균가를 한 패널에 나란히 (자세한 내용은 아래 카드와 각 화면) -->
-    <section class="panel prices">
-      <header class="panel-head">
-        <h2 class="panel-title">{{ item ? `${item.name} 가격` : '가격' }}</h2>
-        <RouterLink v-if="item" :to="{ name: 'prices', query: { item_id: item.item_id } }" class="more-link">
-          {{ showLead && realtime.hidden ? `거래 시장 ${tradedCount}곳 모두 보기 ›` : '가격 보기 ›' }}
-        </RouterLink>
-      </header>
-      <div class="stat-row">
-        <!-- ① 오늘 경매가: 대표 시장 한 곳 (관심 시장 → 내 지역 → 거래량 1위) -->
-        <div class="card tile">
-          <template v-if="showLead">
-            <p class="stat-label">
-              오늘 경매가 · {{ leadRow.market_name }}
-              <span class="badge">{{ LEAD_REASON[realtime.leadReason] }}</span>
-              <span class="status" :class="realtimeState(leadRow)">{{ realtimeStatusText(leadRow) }}</span>
-            </p>
-            <p class="tile-value">
-              <span class="stat-value">{{ formatWon(leadRow.avg_price) }}<span class="stat-unit">/kg</span></span>
-              <span v-if="leadChange" class="badge" :class="leadChange.cls">{{ leadChange.text }}</span>
-            </p>
-            <p v-if="leadChange" class="stat-meta">직전 거래일({{ leadChange.date }}) 확정가 대비</p>
-            <!-- 평균만으로는 알 수 없는 가격 폭과 거래 규모 -->
-            <p class="stat-meta">
-              <template v-if="leadRow.min_price != null && leadRow.max_price != null">
-                최저 {{ formatWon(leadRow.min_price) }} ~ 최고 {{ formatWon(leadRow.max_price) }} ·
-              </template>
-              {{ formatKg(leadRow.volume_kg) }} · {{ leadRow.trade_count }}건 거래
-            </p>
-            <p class="stat-meta">
-              확정 전<InfoTip term="confirmed" />
-              <template v-if="collectedAt"> · 마지막 수집 {{ formatKstDateTime(collectedAt) }}</template>
-            </p>
-          </template>
-          <template v-else>
-            <p class="stat-label">오늘 경매가</p>
-            <p v-if="!item" class="stat-meta">{{ noItemText }}</p>
-            <LoadingSpinner v-else-if="realtimeLoading" size="sm" label="오늘 경매가를 불러오는 중…" />
-            <p v-else-if="realtimeNotReady" class="stat-meta">
-              {{ realtimeNotReady }} 경매는 보통 새벽부터 오전 11시쯤까지 열립니다.
-            </p>
-            <div v-else-if="realtimeError" class="state">
-              <p class="error">오늘 경매가를 불러오지 못했습니다.</p>
-              <BaseButton @click="loadRealtime">다시 시도</BaseButton>
-            </div>
-            <p v-else class="stat-meta">오늘 경매가가 없습니다.</p>
-          </template>
-        </div>
-
-        <!-- 이번 주 예측: 예측가가 가장 높은 시장 한 곳 (순위는 아래 카드) -->
-        <div class="card tile">
-          <p class="stat-label">
-            이번 주 예측<template v-if="forecastLead"> · {{ forecastLead.market_name }}</template>
-          </p>
-          <template v-if="forecastLead">
-            <p class="tile-value">
-              <span class="stat-value">{{ formatWon(forecastLead.pred_price) }}<span class="stat-unit">/kg</span></span>
-              <span class="badge" :class="trendClass(forecastLead.change_pct)">{{ formatPct(forecastLead.change_pct) }}</span>
-            </p>
-            <p class="stat-meta">지난주 대비 · 예측가가 가장 높은 시장</p>
-            <p class="stat-meta">
-              예상 범위 {{ formatWon(forecastLead.lower80) }}~{{ formatWon(forecastLead.upper80) }}<InfoTip term="range80" />
-            </p>
-          </template>
-          <LoadingSpinner v-else-if="forecastLoading" size="sm" label="가격 예측을 불러오는 중…" />
-          <p v-else class="stat-meta">{{ forecastTileText }}</p>
-        </div>
-
-        <!-- 주간 평균가: 기준 시장의 확정 평균가와 앞 주 대비 변화 (브리핑과 같은 값) -->
-        <div class="card tile">
-          <p class="stat-label">
-            {{ weekTile ? weekTile.label : '주간 평균가' }}<template v-if="refMarket"> · {{ refMarket.name }}</template>
-          </p>
-          <template v-if="weekTile">
-            <p class="tile-value">
-              <span class="stat-value">{{ formatWon(weekTile.price) }}<span class="stat-unit">/kg</span></span>
-              <span class="badge" :class="trendClass(weekTile.pct)">{{ formatPct(weekTile.pct) }}</span>
-            </p>
-            <p class="stat-meta">{{ weekTile.base }} 대비 · 확정 가격<InfoTip term="confirmed" /></p>
-          </template>
-          <LoadingSpinner v-else-if="weeklyLoading" size="sm" label="주간 가격을 불러오는 중…" />
-          <p v-else class="stat-meta">견줄 주간 확정 가격이 아직 없습니다.</p>
-        </div>
-      </div>
-
-      <!-- 오늘 경매가의 다른 시장 (거래량 순) -->
-      <template v-if="showLead && otherRows.length">
-        <ul class="market-grid">
-          <li
-            v-for="r in otherRows"
-            :key="r.market_id"
-            class="card"
-            :class="{ dim: anyActive && realtimeState(r) !== 'active' }"
-          >
-            <span class="stat-label">{{ r.market_name }}</span>
-            <span class="tile-price">
-              {{ formatWon(r.avg_price) }}
-              <span v-if="changeOf(r)" class="badge" :class="changeOf(r).cls">{{ changeOf(r).short }}</span>
-            </span>
-            <span class="status" :class="realtimeState(r)">{{ realtimeStatusText(r) }}</span>
-          </li>
-        </ul>
-        <p class="panel-note">
-          {{ realtime.hidden ? `오늘 경매가는 거래량이 많은 시장 ${realtime.rows.length}곳의 평균가(원/kg)입니다.` : '오늘 경매가는 시장별 평균가(원/kg)입니다.' }}
-        </p>
-      </template>
-    </section>
+    <!-- 도매시장 가격 지도: 실시간 경매가 · 날짜별 정산가 탭 -->
+    <!-- 시장 위치를 다시 불러올 때 시장 목록이 없어 빠진 브리핑의 시세 조각도 함께 채운다 -->
+    <MarketPricePanel
+      :item="item"
+      :markets="collectMarkets"
+      :markets-status="marketsStatus"
+      @retry-markets="loadWeekly"
+    />
 
     <div class="grid">
       <!-- ③ 안 읽은 알림 (비회원: 가입 안내) -->
@@ -798,80 +617,6 @@ const quickActions = computed(() => {
   color: var(--color-primary);
 }
 
-/* 핵심 숫자 줄: PC 3칸, 좁으면 1칸. 화면에서 가장 먼저 읽히는 곳 */
-.prices {
-  margin-bottom: var(--space-4);
-}
-.stat-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-.tile {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-/* 큰 숫자 옆에 증감 배지를 같은 줄에 */
-.tile-value {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-}
-.market-grid {
-  display: grid;
-  /* auto-fit: 칸 수가 적어도 패널 폭을 꽉 채운다 */
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--space-3);
-  margin-top: var(--space-3);
-  padding: 0;
-  list-style: none;
-}
-.market-grid li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-/* 경매 중인 시장이 있는 동안 끝난 시장은 한 단계 흐리게 */
-.market-grid li.dim {
-  opacity: 0.7;
-}
-.tile-price {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  font-size: var(--font-size-lg);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-heading);
-}
-.panel-note {
-  margin-top: var(--space-2);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-.status {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-/* 최근 1시간 안에 낙찰이 있으면(경매 중) 초록 점 */
-.status.active {
-  font-weight: 700;
-  color: var(--color-heading);
-}
-.status.active::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: var(--space-1);
-  border-radius: 50%;
-  background: var(--color-primary);
-  vertical-align: middle;
-}
-
 /* 카드 격자: PC 3칸, 태블릿 2칸, 모바일 1칸. 첫 줄은 오늘 할 일(알림·농작업·바로 하기), 둘째 줄은 자세히 */
 .grid {
   display: grid;
@@ -890,8 +635,7 @@ const quickActions = computed(() => {
   }
 }
 @media (max-width: 699px) {
-  .grid,
-  .stat-row {
+  .grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .onboarding {

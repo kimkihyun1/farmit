@@ -1,5 +1,6 @@
 import logging
 
+from django.conf import settings
 from django.db import connection
 from django.db.models import Q
 from rest_framework import status
@@ -34,6 +35,14 @@ def health(request):
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
     return Response({'status': 'ok'})
+
+
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([])
+def map_config(request):
+    """네이버 지도를 띄울 때 쓰는 공개 Client ID (REQ-PRC-003). 설정하지 않았으면 null."""
+    return ok({'naver_map_client_id': settings.NAVER_MAP_CLIENT_ID or None})
 
 
 SEARCH_TYPES = ('item', 'market', 'press')

@@ -234,6 +234,9 @@ DATA_GO_KR_KEY = None if sys.argv[1:2] == ['test'] else (os.environ.get('DATA_GO
 # 비우면 직선거리로 계산한다. 테스트는 외부 API를 부르지 않게 키를 끈다
 KAKAO_NAVI_KEY = None if sys.argv[1:2] == ['test'] else (os.environ.get('KAKAO_NAVI_KEY') or None)
 KAKAO_NAVI_TIMEOUT_SECONDS = float(os.environ.get('KAKAO_NAVI_TIMEOUT_SECONDS', '5'))
+# 네이버 지도(NAVER Cloud Maps) Client ID. 홈의 도매시장 가격 지도에 쓴다. 브라우저에 공개되는 값이라 비밀이 아니고,
+# 콘솔에 등록한 웹 서비스 URL에서만 동작한다 (Client Secret은 쓰지 않으니 넣지 않는다). 비우면 지도 자리에 안내가 나온다
+NAVER_MAP_CLIENT_ID = os.environ.get('NAVER_MAP_CLIENT_ID', '').strip()
 # 회원이 km당 운송비를 넣지 않았을 때 쓰는 기본 단가 (원/km). 1톤 트럭(현대 포터2) 연료비 기준:
 # 경유 복합연비 약 9.3km/L(8.6~9.9), 경유 약 1,600원/L로 잡으면 약 170원/km. 연료비만이고 인건비·감가는 뺐다.
 # 유가가 크게 바뀌면 .env의 TRANSPORT_DEFAULT_COST_PER_KM으로 고친다
